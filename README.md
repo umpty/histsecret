@@ -70,15 +70,15 @@ bash has no way to refuse a command beforehand. It is taken out when it has ende
 
 | Program | Where |
 |---|---|
-| bash, zsh | The usual names, `HISTFILE` in the environment and in the settings of the shell, and the sessions of the macOS terminal |
-| fish, PowerShell, ash | Every history in the directory of the program |
+| bash, zsh, ash | The usual names, `HISTFILE` in the environment and in the settings of the shell, and the sessions of the macOS terminal |
+| fish, PowerShell | Every history in the directory of the program |
 | psql, mysql, mariadb, sqlite, redis-cli, valkey-cli, python, node, less | The usual name, or the variable of the program, such as `PSQL_HISTORY` |
 
 Copies next to a history count too, such as `.bash_history.old`. Any other file can be named, with `--program` when its name does not say what wrote it. The histories of atuin, nushell, ksh, tcsh, ipython and a few others are named as not checked when they are there.
 
 ### After removing
 
-- **Replace the secret first.** It can still be in backups, snapshots, synchronized copies and the unused space of the disk, and somebody can have read it.
+- **Replace the secret first.** It can still be in backups, snapshots, synchronized copies, what a terminal has on its screen and the unused space of the disk, and somebody can have read it.
 - **Shells that are open remember it.** They are named, with the command that makes them forget: `history -c; history -r` in bash. Commands that a shell has not saved yet cannot be found in the file, so save them first, with `history -a` in bash or `fc -AI` in zsh.
 - **python, node, redis-cli, psql, mysql, mariadb, sqlite and less** write their history back from memory. When one is open, `remove` says so and exits with 1. Close it and run it again.
 - No copy of the old history is kept, because it would have the secrets. The new content is compared with the old one before it takes its place: when any other command would change, nothing is changed.
@@ -93,9 +93,13 @@ Commands reported, in public collections that have next to no secrets:
 |---|---|---|---|---|---|
 | [nl2bash](https://github.com/TellinaTool/nl2bash) | 12,607 | 2 | 9 | 13 | 1 |
 | [tldr pages](https://github.com/tldr-pages/tldr) for Linux and macOS | 32,374 | 25 | 137 | 89 | 1 |
-| [Students of a security course](https://zenodo.org/records/8136017) | 21,094 | 15 | 211 | 9 | 8 |
+| [Students of a security course](https://zenodo.org/records/8136017) | 21,094 | 16 | 199 | 9 | 8 |
 
-The 2 and most of the 25 are examples in the place of a password. The 15 are real passwords and keys of that course, and most of the 211 are keys that were pasted as a command. In the [test commands of histclean](https://github.com/mk24x7/histclean), another tool of this kind, 41 have a secret: histsecret finds 37 of them, 1 as only possible, and shellclear 33. `make accuracy` repeats the first table.
+The 2 and most of the 25 are examples in the place of a password. The 16 are real passwords and keys of that course, and most of the 199 are keys that were pasted as a command. In the [test commands of histclean](https://github.com/mk24x7/histclean), another tool of this kind, 41 have a secret. With random letters where they say EXAMPLE, histsecret is certain of 37 of them and finds 1 possible, and shellclear finds 33. `make accuracy` repeats the first table.
+
+### Speed
+
+On an Apple M4 Max, in a Linux container with 2 processors: `find` reads a history of 100,000 commands in 0.27 s and with 19 MB of memory, and `check`, which the guard runs for every command, takes 1 ms. On macOS, while the machine was busy with other work, it was 0.7 s and 4 ms, with 1 in 100 over 20 ms.
 
 ## Development
 

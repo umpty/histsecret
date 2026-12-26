@@ -14,7 +14,7 @@ fn writers(home: &Home, program: &str) -> Vec<Child> {
         .map(|shell| {
             let script = match program {
                 "bash" => format!(
-                    "HISTFILE=~/.bash_history; for ((n = 0; n < {COMMANDS}; n++)); do \
+                    "HISTFILE=~/.bash_history; set -o history; for ((n = 0; n < {COMMANDS}; n++)); do \
                      history -s \"echo line-{shell}-$n.\"; history -a; sleep 0.01; done"
                 ),
                 _ => format!(

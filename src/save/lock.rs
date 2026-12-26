@@ -21,7 +21,7 @@ const OLDEST_ZSH_LOCK: Duration = Duration::from_secs(10);
 /// Held until it is dropped.
 pub(super) struct Locks {
     files: Vec<File>,
-    links: Vec<PathBuf>,
+    pub(super) links: Vec<PathBuf>,
 }
 
 impl Locks {
@@ -52,9 +52,15 @@ impl Locks {
         }
         if program == Program::Zsh {
             locks.zsh(path, stop)?;
-            // zsh locks the name that HISTFILE has, which can be a link.
-            if given != path {
-                locks.zsh(given, stop)?;
+            // zsh locks the name that HISTFILE has, which can be a link. The same
+            // name can also be reached through a link to a directory above it.
+            let real_name = given
+                .parent()
+                .and_then(|directory| fs::canonicalize(directory).ok())
+                .zip(given.file_name())
+                .map(|(directory, name)| directory.join(name));
+            if let Some(name) = real_name.filter(|name| name != path) {
+                locks.zsh(&name, stop)?;
             }
             let file = OpenOptions::new().read(true).write(true).open(path);
             if let Ok(file) = file {

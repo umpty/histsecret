@@ -238,3 +238,21 @@ fn waits_for_a_lock_on_the_name_of_a_link() {
     });
     assert!(matches!(result, Err(Refusal::Stopped)));
 }
+
+/// On macOS `/tmp` is a link, and a lock that is taken twice waits for itself.
+#[test]
+fn a_directory_behind_a_link_is_locked_once() {
+    let (directory, path) = file("a\nx\n");
+    let other = tempfile::tempdir().unwrap();
+    let link = other.path().join("home");
+    std::os::unix::fs::symlink(directory.path(), &link).unwrap();
+    let real = fs::canonicalize(&path).unwrap();
+    let locks = Locks::take(&real, &link.join("history"), Program::Zsh, &STOP).unwrap();
+    assert_eq!(locks.links.len(), 1);
+    drop(locks);
+    assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
+    let second = directory.path().join("second");
+    std::os::unix::fs::symlink(&path, &second).unwrap();
+    let locks = Locks::take(&real, &second, Program::Zsh, &STOP).unwrap();
+    assert_eq!(locks.links.len(), 2);
+}

@@ -137,6 +137,11 @@ fn every_shell_reads_the_rest_as_before() {
         assert!(written.contains(&secret), "{}: {written}", shell.name);
         let mut expected = shell.listed(&home);
         expected.retain(|command| !command.contains(&secret));
+        if shell.content.contains("HISTTIMEFORMAT") {
+            // bash 3.2 reads the lines of one command as several, and they go
+            // together.
+            expected.retain(|line| !["echo 'a", "c'"].contains(&line.as_str()));
+        }
 
         let run = home.run(&["remove", "--yes"]);
         assert!([Some(0), Some(1)].contains(&run.code), "{}", run.stderr);
@@ -144,7 +149,11 @@ fn every_shell_reads_the_rest_as_before() {
         assert!(!left.contains(&secret), "{}: {left}", shell.name);
         assert_eq!(home.run(&["find", "--quiet"]).code, Some(0));
 
-        let after = shell.listed(&home);
+        let mut after = shell.listed(&home);
+        for listed in [&mut expected, &mut after] {
+            // bash 3.2 lists the dates as commands.
+            listed.retain(|line| !(line.starts_with("#1") && line.len() == 11));
+        }
         assert_eq!(after, expected, "{} {}\n{left}", shell.name, shell.content);
         assert!(
             after.iter().any(|command| command.contains('\u{e9}')),
@@ -189,6 +198,10 @@ fn an_open_shell_can_be_made_to_forget() {
             _ => ("true", histsecret::problem::RELOAD_FISH),
         };
         let home = shell.home();
+        if shell.name == "bash" {
+            // Without a file bash 3.2 saves nothing before it closes.
+            home.write(shell.history, "echo old\n");
+        }
         let secret = secret(6);
         let mut terminal = Terminal::open(&home, shell.open, shell_marker);
         terminal.enter("echo before");

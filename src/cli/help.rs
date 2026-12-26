@@ -47,7 +47,7 @@ Reads one command from the standard input and says whether it has a secret in it
 The secret is not shown. histsecret guard uses this for every command.
 
 Example:
-  pbpaste | histsecret check";
+  histsecret check < command.txt";
 
 pub(super) const GUARD_HELP: &str = "\
 Prints a function for the settings of the shell that keeps commands with a

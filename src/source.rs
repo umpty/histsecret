@@ -223,6 +223,7 @@ fn folders(environment: &Environment, wanted: &mut Vec<Source>) {
             Program::PowerShell,
         ),
         (zsh.join(".zsh_sessions"), ".history", Program::Zsh),
+        (zsh.join(".zsh_sessions"), ".historynew", Program::Zsh),
         (
             environment.home.join(".bash_sessions"),
             ".history",

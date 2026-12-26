@@ -9,6 +9,7 @@ use regex::bytes::Regex;
 use super::name::{self, Hint};
 use super::value::{self, Class};
 use super::{Found, Kind, pattern};
+use crate::words::Word;
 
 const OWNER: &str = "the account it belongs to";
 const NAMED: Kind = Kind {
@@ -38,6 +39,34 @@ pub(super) enum Place {
     Code,
 }
 
+/// Whether a value beside such a name is certainly a secret, or possibly one, or
+/// nothing.
+fn judge(value: &[u8], literal: usize, hint: Hint) -> Option<bool> {
+    const SHORTEST: usize = 4;
+    let class = value::classify(value, literal);
+    let is_certain = hint == Hint::Clear && class == Class::Strong;
+    let is_possible = match hint {
+        Hint::Clear => value.len() >= SHORTEST,
+        Hint::Vague => value::is_random(value),
+    };
+    (class > Class::Nothing && (is_certain || is_possible)).then_some(is_certain)
+}
+
+/// A name and its value that are words of their own.
+pub(super) fn assignment(name: &[u8], value: &Word, found: &mut Vec<Found>) {
+    let all = 0..value.bytes.len();
+    let Some(hint) = name::hint(name).filter(|_| !all.is_empty()) else {
+        return;
+    };
+    if let Some(is_certain) = judge(&value.bytes, value.literal(&all), hint) {
+        found.push(Found {
+            place: value.typed(&all),
+            kind: NAMED,
+            is_certain,
+        });
+    }
+}
+
 /// `literal` tells how many bytes of a part are as they were typed.
 pub(super) fn find(
     text: &[u8],
@@ -52,13 +81,7 @@ pub(super) fn find(
         if range.is_empty() {
             return;
         }
-        let class = value::classify(&text[range.clone()], literal(&range));
-        let is_certain = hint == Hint::Clear && class == Class::Strong;
-        let is_possible = match hint {
-            Hint::Clear => class > Class::Nothing && range.len() > 3,
-            Hint::Vague => value::is_random(&text[range.clone()]),
-        };
-        if is_certain || (is_possible && class > Class::Nothing) {
+        if let Some(is_certain) = judge(&text[range.clone()], literal(&range), hint) {
             found.push(Found {
                 place: range,
                 kind,

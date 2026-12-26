@@ -36,6 +36,7 @@ wants almalinux:8 && run almalinux:8 "bash zsh python3 sqlite3 less" \
   "dnf install -y -q zsh python3 sqlite less util-linux $quiet"
 wants fedora && run fedora:latest "bash zsh fish python3 sqlite3 node less" \
   "dnf install -y -q zsh fish python3 sqlite nodejs less util-linux-script $quiet || dnf install -y -q zsh fish python3 sqlite nodejs less util-linux $quiet"
+wants bash && run bash:3.2 bash "apk add -q util-linux-misc coreutils"
 wants python && run python:3.14-slim python3 "command -v script"
 wants postgres && run postgres:14 psql "$postgres" --env PSQL_SERVER=yes
 wants postgres && run postgres:17-alpine psql "apk add -q util-linux-misc coreutils; $postgres" --env PSQL_SERVER=yes

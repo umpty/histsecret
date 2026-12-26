@@ -218,34 +218,10 @@ fn assignments(words: &[Word], language: Language, found: &mut Vec<Found>) {
         }
         _ => None,
     };
-    let Some((name, value)) = parts.filter(|(_, value)| !value.bytes.is_empty()) else {
-        return;
-    };
-    let mut joined = name
-        .bytes
-        .strip_prefix(b"$")
-        .unwrap_or(&name.bytes)
-        .to_vec();
-    joined.push(b'=');
-    let start = joined.len();
-    joined.extend_from_slice(&value.bytes);
-    let mut inside = Vec::new();
-    let shifted = |range: &Range<usize>| range.start.saturating_sub(start)..range.end - start;
-    pair::find(
-        &joined,
-        pair::Place::Word,
-        |range| value.literal(&shifted(range)),
-        &mut inside,
-    );
-    found.extend(
-        inside
-            .into_iter()
-            .filter(|secret| secret.place.start >= start)
-            .map(|mut secret| {
-                secret.place = value.typed(&shifted(&secret.place));
-                secret
-            }),
-    );
+    if let Some((name, value)) = parts {
+        let name = name.bytes.strip_prefix(b"$").unwrap_or(&name.bytes);
+        pair::assignment(name, value, found);
+    }
 }
 
 /// Joins what overlaps. The first of two that say the same place is the more

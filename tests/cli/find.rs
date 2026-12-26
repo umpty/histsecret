@@ -90,7 +90,9 @@ fn finds_histories_where_the_shell_puts_them() {
         (".state/zsh-lines", &line(1)),
         (".other", &line(2)),
         (".bash_history.old", &line(3)),
-        ("sql", &line(4)),
+        ("sql", &format!("alter role a password '{}';\n", secret(4))),
+        (".zsh_sessions/A.historynew", &line(5)),
+        (".bash_sessions/B.history", &line(6)),
         (".sh_history", "x"),
     ]);
     let mut command = home.command(&["find", "--json"]);
@@ -99,7 +101,14 @@ fn finds_histories_where_the_shell_puts_them() {
         .output()
         .unwrap();
     let text = String::from_utf8(output.stdout).unwrap();
-    for name in ["/.state/zsh-lines\"", "/.other\"", "/.bash_history.old\""] {
+    for name in [
+        "/.state/zsh-lines\"",
+        "/.other\"",
+        "/.bash_history.old\"",
+        "/sql\"",
+        "/A.historynew\"",
+        "/B.history\"",
+    ] {
         assert!(text.contains(name), "{name}: {text}");
     }
     let notes = String::from_utf8(output.stderr).unwrap();
