@@ -18,10 +18,10 @@ fetch https://github.com/tldr-pages/tldr/releases/latest/download/tldr-pages.en.
 fetch https://zenodo.org/api/records/8136017/files/data.zip/content training.zip
 
 unzip -qo "$work/tldr.zip" -d "$work/tldr"
-find "$work/tldr/common" "$work/tldr/linux" "$work/tldr/osx" -name '*.md' -exec cat {} + |
+find "$work/tldr/common" "$work/tldr/linux" "$work/tldr/osx" -name '*.md' -print0 | LC_ALL=C sort -z | xargs -0 cat |
   sed -n 's/^`\(.*\)`$/\1/p' | sed 's/{{\([^{}|]*\)[^{}]*}}/\1/g; s/\[\([^][|]*\)|[^][]*\]/\1/g' > "$work/tldr_history"
 unzip -qo "$work/training.zip" -d "$work/training"
-find "$work/training" -name '*.json' -exec cat {} + |
+find "$work/training" -name '*.json' -print0 | LC_ALL=C sort -z | xargs -0 cat |
   jq -r '.. | objects | select(has("cmd")) | .cmd' 2> /dev/null > "$work/training_history" || true
 cp "$work/nl2bash" "$work/nl2bash_history"
 

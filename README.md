@@ -93,9 +93,9 @@ Commands reported, in public collections that have next to no secrets:
 |---|---|---|---|---|---|
 | [nl2bash](https://github.com/TellinaTool/nl2bash) | 12,607 | 2 | 9 | 13 | 1 |
 | [tldr pages](https://github.com/tldr-pages/tldr) for Linux and macOS | 32,374 | 25 | 137 | 89 | 1 |
-| [Students of a security course](https://zenodo.org/records/8136017) | 21,094 | 15 | 211 | 9 | 8 |
+| [Students of a security course](https://zenodo.org/records/8136017) | 21,094 | 16 | 199 | 9 | 8 |
 
-The 2 and most of the 25 are examples in the place of a password. The 15 are real passwords and keys of that course, and most of the 211 are keys that were pasted as a command. In the [test commands of histclean](https://github.com/mk24x7/histclean), another tool of this kind, 41 have a secret: histsecret finds 37 of them, 1 as only possible, and shellclear 33. `make accuracy` repeats the first table.
+The 2 and most of the 25 are examples in the place of a password. The 16 are real passwords and keys of that course, and most of the 199 are keys that were pasted as a command. In the [test commands of histclean](https://github.com/mk24x7/histclean), another tool of this kind, 41 have a secret: histsecret finds 37 of them, 1 as only possible, and shellclear 33. `make accuracy` repeats the first table.
 
 ## Development
 
