@@ -33,18 +33,26 @@ const HEADER_NAME: &[u8] = b"authorization";
 /// What surrounds a pair, which decides how far a value without quotes goes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Place {
-    /// The word of a command line, without its quotes.
+    /// The word of a command line, without its quotes. A value goes on to the end
+    /// of the line, because a password can have spaces in it.
     Word,
+    /// As a word, but written about a change, where `password: handling` is no
+    /// secret.
+    Message,
+    /// A command line inside of a word, where a space ends a value.
+    Command,
     /// Program code, where a value without quotes is the name of a variable.
     Code,
 }
 
 /// Whether a value beside such a name is certainly a secret, or possibly one, or
 /// nothing.
-fn judge(value: &[u8], literal: usize, hint: Hint) -> Option<bool> {
+fn judge(name: &[u8], value: &[u8], literal: usize, hint: Hint) -> Option<bool> {
     const SHORTEST: usize = 4;
     let class = value::classify(value, literal);
-    let is_certain = hint == Hint::Clear && class == Class::Strong;
+    let is_certain = hint == Hint::Clear
+        && class == Class::Strong
+        && !(name.to_ascii_lowercase().ends_with(b"secret") && value::is_resource(value));
     let is_possible = match hint {
         Hint::Clear => value.len() >= SHORTEST,
         Hint::Vague => value::is_random(value),
@@ -58,9 +66,26 @@ pub(super) fn assignment(name: &[u8], value: &Word, found: &mut Vec<Found>) {
     let Some(hint) = name::hint(name).filter(|_| !all.is_empty()) else {
         return;
     };
-    if let Some(is_certain) = judge(&value.bytes, value.literal(&all), hint) {
+    if let Some(is_certain) = judge(name, &value.bytes, value.literal(&all), hint) {
         found.push(Found {
             place: value.typed(&all),
+            kind: NAMED,
+            is_certain,
+        });
+    }
+}
+
+/// A name and its value on a line of their own. `place` goes to the end of the
+/// line.
+pub(super) fn setting(name: &[u8], value: &Word, place: Range<usize>, found: &mut Vec<Found>) {
+    let first = 0..space_after(&value.bytes, 0);
+    let Some(hint) = name::hint(name).filter(|_| !first.is_empty()) else {
+        return;
+    };
+    let literal = value.literal(&first);
+    if let Some(is_certain) = judge(name, &value.bytes[first], literal, hint) {
+        found.push(Found {
+            place,
             kind: NAMED,
             is_certain,
         });
@@ -74,50 +99,92 @@ pub(super) fn find(
     literal: impl Fn(&Range<usize>) -> usize,
     found: &mut Vec<Found>,
 ) {
-    if !text.iter().any(|byte| b":=,".contains(byte)) {
+    if !text.iter().any(|byte| b":=,<".contains(byte)) {
         return;
     }
-    let mut add = |range: Range<usize>, kind, hint| {
+    let mut add = |name: &[u8], range: Range<usize>, whole: Range<usize>, kind, hint| {
         if range.is_empty() {
             return;
         }
-        if let Some(is_certain) = judge(&text[range.clone()], literal(&range), hint) {
+        let own = range.start..next_pair(text, &range);
+        if let Some(is_certain) = judge(name, &text[own.clone()], literal(&own), hint) {
             found.push(Found {
-                place: range,
+                place: whole,
                 kind,
                 is_certain,
             });
         }
     };
-    addresses(text, &mut add);
-    headers(text, &mut add);
-    if place == Place::Word && whole(text, &mut add) {
+    addresses(text, place, &mut add);
+    headers(text, place, &mut add);
+    elements(text, &mut add);
+    if matches!(place, Place::Word | Place::Message) && whole(text, &mut add) {
         return;
     }
     let has_spaces = text.contains(&b' ');
-    for pair in pairs().captures_iter(text) {
+    let mut from = 0;
+    while let Some(pair) = pairs().captures_at(text, from) {
         let (Some(name), Some(value)) = (pair.get(1), pair.get(3)) else {
-            continue;
-        };
-        let Some(hint) = name::hint(name.as_bytes()) else {
-            continue;
+            break;
         };
         let is_quoted = matches!(value.as_bytes().first(), Some(b'"' | b'\'')) && value.len() > 1;
+        from = if is_quoted {
+            value.end()
+        } else {
+            value.start()
+        };
+        // `arn:aws:secretsmanager:eu-west-1:1234:secret:name`
+        let is_part_of_a_name = name.start() > 0
+            && text[name.start() - 1] == b':'
+            && pair.get(2).is_some_and(|sign| sign.as_bytes() == b":");
+        let Some(hint) = name::hint(name.as_bytes()).filter(|_| !is_part_of_a_name) else {
+            continue;
+        };
         if is_quoted {
-            add(value.start() + 1..value.end() - 1, NAMED, hint);
-        } else if place == Place::Word {
-            let range = value.start()..unquoted_end(text, value.end());
-            let is_sentence =
-                has_spaces && value::classify(&text[range.clone()], range.len()) < Class::Strong;
+            let inside = value.start() + 1..value.end() - 1;
+            add(name.as_bytes(), inside.clone(), inside, NAMED, hint);
+        } else if place != Place::Code {
+            let first = value.start()..space_after(text, value.end());
+            let is_sentence = has_spaces
+                && value::classify(&text[first.clone()], first.len()) < Class::Strong
+                && (place != Place::Word || !name::is_password(name.as_bytes()));
             if !is_sentence {
-                add(range, NAMED, hint);
+                let all = first.start..value_end(text, first.clone(), place);
+                from = all.end;
+                add(name.as_bytes(), first, all, NAMED, hint);
             }
         }
     }
 }
 
+/// Where another pair starts in a value, as in `password=value,user=me`. What it
+/// looks like is judged without that, although it can be a part of a password too.
+fn next_pair(text: &[u8], value: &Range<usize>) -> usize {
+    static FORM: OnceLock<Regex> = OnceLock::new();
+    let form = FORM.get_or_init(|| pattern(r"[,;&][A-Za-z_][\w.-]*="));
+    form.find(&text[value.clone()])
+        .filter(|next| next.start() > 0)
+        .map_or(value.end, |next| value.start + next.start())
+}
+
+/// `<password>value</password>`.
+fn elements(text: &[u8], add: &mut impl FnMut(&[u8], Range<usize>, Range<usize>, Kind, Hint)) {
+    static FORM: OnceLock<Regex> = OnceLock::new();
+    if crate::format::find(text, b"</").is_none() {
+        return;
+    }
+    let form = FORM.get_or_init(|| pattern(r"<([A-Za-z][\w:.-]*)>([^<]+)</"));
+    for element in form.captures_iter(text) {
+        if let (Some(name), Some(value)) = (element.get(1), element.get(2))
+            && let Some(hint) = name::hint(name.as_bytes())
+        {
+            add(name.as_bytes(), value.range(), value.range(), NAMED, hint);
+        }
+    }
+}
+
 /// `NAME=value` where the value is the whole rest of the word.
-fn whole(word: &[u8], add: &mut impl FnMut(Range<usize>, Kind, Hint)) -> bool {
+fn whole(word: &[u8], add: &mut impl FnMut(&[u8], Range<usize>, Range<usize>, Kind, Hint)) -> bool {
     let start = if [&b"--"[..], b"-D", b"-e", b"-P"]
         .iter()
         .any(|option| word.starts_with(option))
@@ -139,7 +206,7 @@ fn whole(word: &[u8], add: &mut impl FnMut(Range<usize>, Kind, Hint)) -> bool {
     }
     let value = start + length + 1..word.len();
     match name::hint(name) {
-        Some(hint) => add(value, NAMED, hint),
+        Some(hint) => add(name, value.clone(), value, NAMED, hint),
         // `connection=user=me;password=...`
         None if pairs().is_match(&word[value]) => return false,
         None => {}
@@ -147,13 +214,49 @@ fn whole(word: &[u8], add: &mut impl FnMut(Range<usize>, Kind, Hint)) -> bool {
     true
 }
 
-/// Up to the next space. What follows an ampersand or a comma can be the next
-/// pair or the rest of the password, and nothing tells which.
-fn unquoted_end(text: &[u8], end: usize) -> usize {
+fn space_after(text: &[u8], end: usize) -> usize {
     text[end..]
         .iter()
         .position(u8::is_ascii_whitespace)
         .map_or(text.len(), |length| end + length)
+}
+
+/// Where a value without quotes ends, of which `first` is the part before a
+/// space. What follows an ampersand, a comma or a space can be something else or
+/// the rest of the password, and nothing tells which, so all of the line is
+/// taken, or all up to the quote that was opened before it.
+fn value_end(text: &[u8], first: Range<usize>, place: Place) -> usize {
+    if place == Place::Command {
+        return first.end;
+    }
+    let start = text[..first.start]
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |at| at + 1);
+    let end = text[first.end..]
+        .iter()
+        .position(|byte| *byte == b'\n')
+        .map_or(text.len(), |length| first.end + length);
+    let is_edge = |at: Option<usize>, others: &[u8]| {
+        at.and_then(|at| text.get(at))
+            .is_none_or(|byte| byte.is_ascii_whitespace() || others.contains(byte))
+    };
+    let mut quote = None;
+    for (at, &byte) in text.iter().enumerate().take(first.start).skip(start) {
+        if quote == Some(byte) {
+            quote = None;
+        } else if quote.is_none()
+            && (byte == b'"' || byte == b'\'')
+            && is_edge(at.checked_sub(1), b"=(:")
+        {
+            quote = Some(byte);
+        }
+    }
+    quote
+        .and_then(|quote| {
+            (first.start..end).find(|at| text[*at] == quote && is_edge(Some(at + 1), b";|&)>"))
+        })
+        .unwrap_or(end)
 }
 
 fn pairs() -> &'static Regex {
@@ -166,31 +269,53 @@ fn pairs() -> &'static Regex {
 }
 
 /// `scheme://user:password@host`, up to the last at sign, because a password
-/// can have one too.
-fn addresses(text: &[u8], add: &mut impl FnMut(Range<usize>, Kind, Hint)) {
-    static ADDRESS_FORM: OnceLock<Regex> = OnceLock::new();
+/// can have one too. A word that is an address can also have a space in it.
+fn addresses(
+    text: &[u8],
+    place: Place,
+    add: &mut impl FnMut(&[u8], Range<usize>, Range<usize>, Kind, Hint),
+) {
+    static INSIDE: OnceLock<Regex> = OnceLock::new();
+    static ALONE: OnceLock<Regex> = OnceLock::new();
     if crate::format::find(text, b"://").is_none() || !text.contains(&b'@') {
         return;
     }
-    let form = ADDRESS_FORM
+    let inside = INSIDE
         .get_or_init(|| pattern(r#"[A-Za-z][A-Za-z0-9+.-]*://([^\s/:@"'<>]*):([^\s"'<>]+)@"#));
-    for address in form.captures_iter(text) {
+    let alone = ALONE.get_or_init(|| {
+        pattern(r"^(?:[\w-]+=)?[A-Za-z][A-Za-z0-9+.-]*://([^\s/:@]*):([^\n]+)@[^\s@]*$")
+    });
+    let forms = [Some(inside), (place == Place::Word).then_some(alone)];
+    for address in forms
+        .into_iter()
+        .flatten()
+        .flat_map(|form| form.captures_iter(text))
+    {
         if let Some(password) = address.get(2) {
-            let is_port_and_path = password
-                .as_bytes()
-                .split(|byte| *byte == b'/')
-                .next()
-                .is_some_and(|port| !port.is_empty() && port.iter().all(u8::is_ascii_digit))
-                && password.as_bytes().contains(&b'/');
-            let class = value::classify(password.as_bytes(), password.len());
-            if !is_port_and_path && class != Class::Nothing {
-                add(password.range(), ADDRESS, Hint::Clear);
+            let bytes = password.as_bytes();
+            let port = bytes
+                .iter()
+                .take_while(|byte| byte.is_ascii_digit())
+                .count();
+            let is_port = port > 0 && matches!(bytes.get(port), Some(b'/' | b' ' | b'?'));
+            if !is_port && value::classify(bytes, bytes.len()) != Class::Nothing {
+                add(
+                    b"",
+                    password.range(),
+                    password.range(),
+                    ADDRESS,
+                    Hint::Clear,
+                );
             }
         }
     }
 }
 
-fn headers(text: &[u8], add: &mut impl FnMut(Range<usize>, Kind, Hint)) {
+fn headers(
+    text: &[u8],
+    place: Place,
+    add: &mut impl FnMut(&[u8], Range<usize>, Range<usize>, Kind, Hint),
+) {
     static HEADER_FORM: OnceLock<Regex> = OnceLock::new();
     if !text
         .windows(HEADER_NAME.len())
@@ -208,7 +333,13 @@ fn headers(text: &[u8], add: &mut impl FnMut(Range<usize>, Kind, Hint)) {
             let is_scheme = [&b"basic"[..], b"bearer", b"token", b"digest"]
                 .contains(&secret.as_bytes().to_ascii_lowercase().as_slice());
             if !is_scheme {
-                add(secret.range(), HEADER, Hint::Clear);
+                let all = match place {
+                    Place::Word | Place::Message => {
+                        secret.start()..value_end(text, secret.range(), place)
+                    }
+                    Place::Command | Place::Code => secret.range(),
+                };
+                add(b"", secret.range(), all, HEADER, Hint::Clear);
             }
         }
     }

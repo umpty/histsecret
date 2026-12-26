@@ -24,20 +24,48 @@ pub enum Way {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unsafe;
 
+/// How often a masked command is searched again for what the first search did not
+/// see beside the secret.
+const ROUNDS: usize = 8;
+
 /// The content of the history without the secrets of these suspects. The
 /// result was read again and compared: every other command is still there, in
-/// the same order and with the same date, and no secret of a suspect is.
+/// the same order and with the same date. No secret of a suspect is left, no word
+/// of one, and nothing that the search takes for another.
 pub fn without(history: &History, suspects: &[&Suspect], way: Way) -> Result<Vec<u8>, Unsafe> {
-    let mut changes: Vec<(Range<usize>, &[u8])> = match way {
-        Way::Remove => removed(history, suspects)
-            .into_iter()
-            .map(|lines| (lines, &b""[..]))
-            .collect(),
-        Way::Mask => suspects
+    if way == Way::Remove {
+        let lines = removed(history, suspects).into_iter();
+        let new = replaced(history, lines.map(|lines| (lines, &b""[..])).collect());
+        return is_right(history, &new, suspects, way)
+            .then_some(new.content)
+            .ok_or(Unsafe);
+    }
+    let changes = |history: &History, suspects: &[&Suspect]| {
+        suspects
             .iter()
             .flat_map(|suspect| masked(history, suspect))
-            .collect(),
+            .collect()
     };
+    let mut new = replaced(history, changes(history, suspects));
+    for _ in 0..ROUNDS {
+        if !is_right(history, &new, suspects, way) {
+            return Err(Unsafe);
+        }
+        let left: Vec<Suspect> = suspects
+            .iter()
+            .filter_map(|suspect| new.suspect(suspect.entry))
+            .collect();
+        if left.is_empty() {
+            return Ok(new.content);
+        }
+        let left: Vec<&Suspect> = left.iter().collect();
+        new = replaced(&new, changes(&new, &left));
+    }
+    Err(Unsafe)
+}
+
+/// The history with something else in some places.
+fn replaced(history: &History, mut changes: Vec<(Range<usize>, &[u8])>) -> History {
     changes.sort_by_key(|(place, _)| (place.start, place.end));
     let old = &history.content;
     let mut content = Vec::with_capacity(old.len());
@@ -56,10 +84,7 @@ pub fn without(history: &History, suspects: &[&Suspect], way: Way) -> Result<Vec
     if !old.ends_with(b"\n") && ends_with_a_command && content.len() > 1 {
         content.pop();
     }
-    let new = History::new(history.path.clone(), history.program, content);
-    is_right(history, &new, suspects, way)
-        .then_some(new.content)
-        .ok_or(Unsafe)
+    History::new(history.path.clone(), history.program, content)
 }
 
 /// The lines of the commands, and a line with a date that no command is left
@@ -156,16 +181,15 @@ fn lines(history: &History, without: &HashSet<usize>) -> Vec<Line> {
     lines
 }
 
-/// Whether no secret of the suspect is left, neither as it was typed nor as it
-/// was written in the file. One that is short or a common word can still be in
-/// the command, where it is no secret.
+/// Whether no secret of the suspect is left, nor a word of one, neither as it was
+/// typed nor as it was written in the file. One that is short or common can still
+/// be in the command, where it is no secret.
 fn is_masked(new: &History, suspect: &Suspect) -> bool {
     let entry = &new.entries[suspect.entry];
     let written = &new.content[entry.lines.clone()];
     let text = format::text(&new.content, entry);
-    suspect.values().all(|secret| {
-        !detect::is_covered_everywhere(secret)
-            || find(REDACTED, secret).is_some()
+    suspect.values().flat_map(detect::words_of).all(|secret| {
+        find(REDACTED, secret).is_some()
             || (find(&text.bytes, secret).is_none() && find(written, secret).is_none())
     })
 }

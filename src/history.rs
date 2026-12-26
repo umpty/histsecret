@@ -64,19 +64,21 @@ impl History {
     }
 
     pub fn suspects(&self) -> Vec<Suspect> {
-        self.entries
-            .iter()
-            .enumerate()
-            .filter_map(|(number, entry)| {
-                let text = format::text(&self.content, entry);
-                let secrets = detect::secrets(&text.bytes, entry.language);
-                (!secrets.is_empty()).then_some(Suspect {
-                    entry: number,
-                    text,
-                    secrets,
-                })
-            })
+        (0..self.entries.len())
+            .filter_map(|entry| self.suspect(entry))
             .collect()
+    }
+
+    /// The entry with that number, when it has a secret.
+    pub fn suspect(&self, entry: usize) -> Option<Suspect> {
+        let place = self.entries.get(entry)?;
+        let text = format::text(&self.content, place);
+        let secrets = detect::secrets(&text.bytes, place.language);
+        (!secrets.is_empty()).then_some(Suspect {
+            entry,
+            text,
+            secrets,
+        })
     }
 
     /// The number of the line in the file where a suspect has its first secret.
@@ -158,15 +160,17 @@ impl Known {
                     text: format::text(&history.content, entry),
                     secrets: Vec::new(),
                 });
-            if !suspect.is_certain() {
-                let copies = values.find_iter(&suspect.text.bytes).map(|copy| Found {
+            let text = &suspect.text.bytes;
+            let copies = values
+                .find_iter(text)
+                .filter(|copy| detect::stands_alone(text, &copy.range()))
+                .map(|copy| Found {
                     place: copy.range(),
                     kind: self.kinds[copy.pattern().as_usize()],
                     is_certain: true,
                 });
-                suspect.secrets.extend(copies);
-                suspect.secrets = detect::merge(suspect.secrets);
-            }
+            suspect.secrets.extend(copies);
+            suspect.secrets = detect::merge(suspect.secrets);
             if !suspect.secrets.is_empty() {
                 suspects.push(suspect);
             }
