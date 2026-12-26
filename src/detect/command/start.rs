@@ -1,6 +1,9 @@
 //! Where in a command line a program is started: `mysql` in `docker exec db
 //! mysql`, and not in `docker run --name mysql`.
 
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
 use super::base_name;
 use crate::words::Word;
 
@@ -125,10 +128,42 @@ pub(super) fn starts(words: &[Word]) -> Vec<usize> {
     found
 }
 
+/// How a program names another one that it starts.
+#[derive(Clone, Copy)]
+enum Way {
+    /// After its options, of which these take a value, and so many arguments.
+    After(&'static str, usize),
+    Container,
+    Find,
+}
+
+/// Every word is looked up, so the names are not searched one by one.
+fn way(name: &[u8]) -> Option<Way> {
+    static WAYS: OnceLock<HashMap<&[u8], Way>> = OnceLock::new();
+    let ways = WAYS.get_or_init(|| {
+        let mut ways: HashMap<&[u8], Way> = HashMap::new();
+        for (name, valued) in WRAPPERS {
+            let skipped = FIRST_ARGUMENTS.iter().find(|(known, _)| *known == name);
+            let count = skipped.map_or(0, |(_, count)| *count);
+            ways.insert(name.as_bytes(), Way::After(valued, count));
+        }
+        for name in ["ssh", "mosh", "autossh"] {
+            ways.insert(name.as_bytes(), Way::After(SSH, 1));
+        }
+        for name in CONTAINERS {
+            ways.insert(name.as_bytes(), Way::Container);
+        }
+        for name in ["find", "fd"] {
+            ways.insert(name.as_bytes(), Way::Find);
+        }
+        ways
+    });
+    ways.get(name).copied()
+}
+
 /// Whether the program may start others in a way that is not known here.
 pub(super) fn may_start(word: &Word) -> bool {
-    let name = base_name(&word.bytes);
-    !CONTAINERS.iter().any(|known| known.as_bytes() == name)
+    !matches!(way(base_name(&word.bytes)), Some(Way::Container))
 }
 
 fn look(words: &[Word], from: usize, found: &mut Vec<usize>) {
@@ -139,30 +174,29 @@ fn look(words: &[Word], from: usize, found: &mut Vec<usize>) {
         return;
     }
     found.push(start);
-    let name = base_name(&words[start].bytes);
-    let is = |known: &str| known.as_bytes() == name;
     let after = start + 1;
-    if let Some((wrapper, valued)) = WRAPPERS.iter().find(|(known, _)| is(known)) {
-        let skipped = FIRST_ARGUMENTS.iter().find(|(known, _)| known == wrapper);
-        let count = skipped.map_or(0, |(_, count)| *count);
-        if let Some(at) = argument(words, after, count, |option| is_listed(option, valued)) {
-            look(words, at, found);
+    match way(base_name(&words[start].bytes)) {
+        Some(Way::After(valued, count)) => {
+            if let Some(at) = argument(words, after, count, |option| is_listed(option, valued)) {
+                look(words, at, found);
+            }
         }
-    } else if CONTAINERS.iter().any(|known| is(known)) {
-        container(words, after, found);
-    } else if is("ssh") || is("mosh") || is("autossh") {
-        if let Some(at) = argument(words, after, 1, |option| is_listed(option, SSH)) {
-            look(words, at, found);
+        Some(Way::Container) => container(words, after, found),
+        Some(Way::Find) => {
+            let runs = |at: &usize| is_listed(&words[*at].bytes, "-exec -execdir -ok -okdir -x -X");
+            for at in (after..words.len()).filter(runs) {
+                look(words, at + 1, found);
+            }
         }
-    } else if is("find") || is("fd") {
-        let runs = |at: &usize| is_listed(&words[*at].bytes, "-exec -execdir -ok -okdir -x -X");
-        for at in (after..words.len()).filter(runs) {
-            look(words, at + 1, found);
-        }
-    } else {
-        let position = |list| (after..words.len()).find(|at| is_listed(&words[*at].bytes, list));
-        if let Some(at) = position("--").or_else(|| position("exec run")) {
-            look(words, at + 1, found);
+        None => {
+            let mut rest = after..words.len();
+            let at = rest
+                .clone()
+                .find(|at| words[*at].bytes == b"--")
+                .or_else(|| rest.find(|at| matches!(&words[*at].bytes[..], b"exec" | b"run")));
+            if let Some(at) = at {
+                look(words, at + 1, found);
+            }
         }
     }
 }

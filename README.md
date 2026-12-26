@@ -107,7 +107,7 @@ The certain ones are made up passwords, keys and tokens in the place of real one
 
 ### Speed
 
-On an Apple M4 Max, in a Linux container with 2 processors: `find` reads a history of 100,000 commands in 0.27 s and with 19 MB of memory, and `check`, which the guard runs for every command, takes 1 ms. On macOS, while the machine was busy with other work, it was 0.7 s and 4 ms, with 1 in 100 over 20 ms.
+On an Apple M4 Max, in a Linux container with 2 processors: `find` reads a history of 100,000 commands in 0.4 s and with 23 MB of memory, and `check`, which the guard runs for every command, takes 1 ms.
 
 ## Development
 
