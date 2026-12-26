@@ -78,7 +78,7 @@ Copies next to a history count too, such as `.bash_history.old`. Any other file 
 
 ### After removing
 
-- **Replace the secret first.** It can still be in backups, snapshots, synchronized copies and the unused space of the disk, and somebody can have read it.
+- **Replace the secret first.** It can still be in backups, snapshots, synchronized copies, what a terminal has on its screen and the unused space of the disk, and somebody can have read it.
 - **Shells that are open remember it.** They are named, with the command that makes them forget: `history -c; history -r` in bash. Commands that a shell has not saved yet cannot be found in the file, so save them first, with `history -a` in bash or `fc -AI` in zsh.
 - **python, node, redis-cli, psql, mysql, mariadb, sqlite and less** write their history back from memory. When one is open, `remove` says so and exits with 1. Close it and run it again.
 - No copy of the old history is kept, because it would have the secrets. The new content is compared with the old one before it takes its place: when any other command would change, nothing is changed.
