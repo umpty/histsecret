@@ -3,7 +3,7 @@ _histsecret_guard() {
   last=$(HISTTIMEFORMAT=$'\x1f' builtin history 1)
   if [[ -n ${_histsecret_last+set} && $last != "$_histsecret_last" ]] && command -v histsecret > /dev/null; then
     new=$(_histsecret_new "$last")
-    found=$(builtin printf '%s\n' "$new" | command histsecret check --program bash --numbered --saved-in "${HISTFILE-}")
+    found=$(builtin printf '%s\n' "$new" | command histsecret check --program bash --numbered --saved-in "${HISTFILE:-/dev/null}")
     if [[ $found == *saved* ]]; then
       builtin history -a
       if builtin printf '%s\n' "$new" | command histsecret check --program bash --numbered --saved-in "$HISTFILE" --remove --quiet > /dev/null; (( $? < 2 )); then

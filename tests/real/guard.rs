@@ -211,6 +211,28 @@ fn a_guarded_bash_loses_no_other_command() {
     }
 }
 
+#[test]
+fn a_guarded_bash_without_a_file_forgets_a_secret() {
+    if !has("bash") {
+        return;
+    }
+    let settings =
+        "PATH=<P>:$PATH\nunset HISTFILE\nIFS=:\nset -u\neval \"$(histsecret guard bash)\"\n";
+    let home = Home::with(&[(".bashrc", &with_program(settings))]);
+    let secret = secret(6);
+    let mut terminal = Terminal::open(&home, "bash -i", shell_marker);
+    terminal.enter(&format!("echo --password={secret}"));
+    let before = terminal.shown().len();
+    terminal.enter("history");
+    let shown = terminal.shown();
+    assert!(shown.contains("secret in this command"), "{shown}");
+    assert!(
+        !shown.contains("error") && !shown[before..].contains(&secret),
+        "{shown}"
+    );
+    terminal.close("exit");
+}
+
 fn is_bash_from_5_1() -> bool {
     let is_new = "echo $((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] > 500))";
     crate::output(Command::new("bash").args(["-c", is_new])).trim() == "1"
