@@ -23,7 +23,7 @@ pub(super) fn sql(text: &[u8], found: &mut Vec<Found>) {
     let forms = FORMS.get_or_init(|| {
         let string = r"'((?:[^'\\]|''|\\.)*)'";
         pattern(&format!(
-            r"(?i)\b(?:identified\s+(?:with\s+\S+\s+)?(?:by|as)(?:\s+password)?|(?:master_|source_|encrypted\s+|unencrypted\s+)?password\s*(?:for\s+\S+\s*)?[=(]?|(?:pragma\s+)?(?:re|hexre|hex)?key\s*=|\bkey|secret|crypt\s*\(|pgp_sym_(?:en|de)crypt\s*\([^,']*(?:'[^']*')?[^,']*,|aes_(?:en|de)crypt\s*\([^,']*(?:'[^']*')?[^,']*,)\s*{string}"
+            r"(?i)\b(?:identified\s+(?:with\s+\S+\s+)?(?:by|as)(?:\s+password)?|(?:master_|source_|encrypted\s+|unencrypted\s+)?password\s*(?:for\s+\S+\s*)?[=(]?|(?:pragma\s+)?(?:re|hexre|hex)?key\s*=|attach\b.*\bkey\s|secret\s|crypt\s*\(|pgp_sym_(?:en|de)crypt\s*\([^,']*(?:'[^']*')?[^,']*,|aes_(?:en|de)crypt\s*\([^,']*(?:'[^']*')?[^,']*,)\s*{string}"
         ))
     });
     collect(forms, text, SQL, found);

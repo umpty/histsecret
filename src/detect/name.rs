@@ -61,7 +61,16 @@ const KEY_KINDS: [&str; 13] = [
 ];
 
 /// Last words of names that are about a secret and do not hold one.
-const ABOUT: [&str; 56] = [
+const ABOUT: [&str; 65] = [
+    "encryption",
+    "env",
+    "error",
+    "help",
+    "label",
+    "message",
+    "pattern",
+    "range",
+    "regex",
     "algorithm",
     "arn",
     "attempts",

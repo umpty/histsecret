@@ -306,12 +306,10 @@ fn copies(source: &Source) -> Vec<Source> {
 fn settings(environment: &Environment, wanted: &mut Vec<Source>, notes: &mut Vec<Note>) {
     static FORM: OnceLock<Regex> = OnceLock::new();
     let form = FORM.get_or_init(|| {
-        RegexBuilder::new(
-            r#"^\s*(?:(?:export|declare|typeset)\s+(?:-\w+\s+)?)?HISTFILE=(?:"([^"]*)"|'([^']*)'|([^\s;&|#]*))"#,
-        )
-        .unicode(false)
-        .build()
-        .expect("the pattern is a constant that a test uses")
+        RegexBuilder::new(r#"^(?:[^#]*[\s;&])?HISTFILE=(?:"([^"]*)"|'([^']*)'|([^\s;&|#]*))"#)
+            .unicode(false)
+            .build()
+            .expect("the pattern is a constant that a test uses")
     });
     let directory = environment.path("ZDOTDIR");
     let more = directory.iter().flat_map(|directory| {

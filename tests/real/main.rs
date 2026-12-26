@@ -9,6 +9,7 @@
 #[path = "../cli/common.rs"]
 mod common;
 mod guard;
+mod owner;
 mod programs;
 mod race;
 mod shells;

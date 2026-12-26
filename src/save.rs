@@ -208,16 +208,21 @@ impl Unfinished {
         }
     }
 
-    fn write(&self, old: &File, content: &[u8]) -> Result<File, Refusal> {
+    /// A new file that only the owner can read, also when a link has its name.
+    fn create(&self) -> io::Result<File> {
         match fs::remove_file(&self.path) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
             _ => {}
         }
-        let mut file = OpenOptions::new()
+        OpenOptions::new()
             .append(true)
             .create_new(true)
             .mode(0o600)
-            .open(&self.path)?;
+            .open(&self.path)
+    }
+
+    fn write(&self, old: &File, content: &[u8]) -> Result<File, Refusal> {
+        let mut file = self.create()?;
         file.write_all(content)?;
         attributes::copy(old, &file)?;
         file.sync_all()?;

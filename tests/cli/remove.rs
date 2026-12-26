@@ -204,6 +204,8 @@ fn removes_what_a_killed_run_left_behind() {
         (".zsh_history", "ls\n"),
         (".zsh_history.histsecret-new", "l"),
     ]);
+    let run = home.run(&["find"]);
+    assert!(run.stderr.contains("in 1 history"), "{run:?}");
     let run = home.run(&["remove", "--yes"]);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert_eq!(home.names(), [".zsh_history"]);
@@ -277,4 +279,37 @@ fn a_named_history_is_known_as_the_one_in_use() {
     let by_itself = home.run(&["find"]).stderr;
     let note = "commands that zsh has not saved yet";
     assert_eq!(by_name.contains(note), by_itself.contains(note));
+}
+
+/// Another program writes the command back as soon as it is gone. That it can
+/// come too late for one run is why there are several.
+#[test]
+fn a_command_that_came_back_is_not_called_removed() {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let line = format!("TOKEN={}\n", secret(1));
+    let was_told = (0..50).any(|_| {
+        let home = Home::with(&[(".bash_history", &line)]);
+        let path = home.path(".bash_history");
+        let before = fs::metadata(&path).unwrap().ino();
+        let is_over = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !is_over.load(Ordering::Relaxed) {
+                    if fs::metadata(&path).is_ok_and(|now| now.ino() != before) {
+                        let file = fs::OpenOptions::new().append(true).open(&path);
+                        file.unwrap().write_all(line.as_bytes()).unwrap();
+                        break;
+                    }
+                }
+            });
+            let run = home.run(&["remove", "--yes"]);
+            is_over.store(true, Ordering::Relaxed);
+            let is_told = run.stderr.contains("has the removed commands again");
+            assert_eq!(run.code, Some(i32::from(is_told)), "{run:?}");
+            is_told
+        })
+    });
+    assert!(was_told);
 }

@@ -177,7 +177,7 @@ fn headers(text: &[u8], add: &mut impl FnMut(Range<usize>, Kind, Hint)) {
     }
     let form = HEADER_FORM.get_or_init(|| {
         pattern(
-            r#"(?i)authorization["']?\s*[:=,]\s*["']?(?:(?:basic|bearer|token|digest|apikey|negotiate|aws4-hmac-sha256|key|genie[a-z]*)[\s=:]+)?([^\s"',;]+(?:[^\s"']*[^\s"',;])?)"#,
+            r#"(?i)authorization["']?(?:\s*[:=]\s*["']?|\s*,\s*["'])(?:(?:basic|bearer|token|digest|apikey|negotiate|aws4-hmac-sha256|key|genie[a-z]*)[\s=:]+)?([^\s"',;]+(?:[^\s"']*[^\s"',;])?)"#,
         )
     });
     for header in form.captures_iter(text) {
