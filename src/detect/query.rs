@@ -27,6 +27,19 @@ pub(super) fn sql(text: &[u8], found: &mut Vec<Found>) {
         ))
     });
     collect(forms, text, SQL, found);
+    connection(text, found);
+}
+
+/// `host=db password=...`, which psql takes after `\connect` and in functions
+/// that open another connection.
+fn connection(text: &[u8], found: &mut Vec<Found>) {
+    static FORM: OnceLock<Regex> = OnceLock::new();
+    static OTHER: OnceLock<Regex> = OnceLock::new();
+    let form = FORM.get_or_init(|| pattern(r#"(?i)\bpassword=([^\s'"$:?%@(][^\s'"]*)"#));
+    let other = OTHER.get_or_init(|| pattern(r"(?i)\b(?:host|hostaddr|user|dbname|port)\s*=\s*\S"));
+    if other.is_match(text) {
+        collect(form, text, SQL, found);
+    }
 }
 
 pub(super) fn redis(text: &[u8], found: &mut Vec<Found>) {

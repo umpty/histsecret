@@ -111,6 +111,11 @@ const SECRETS: &[(Language, &str)] = &[
     (Sql, "\\c postgresql://app:<S>@db.corp.io/app"),
     (Sql, "ATTACH DATABASE 'a.db' AS a KEY '<S>';"),
     (Code, "headers.set('Authorization', 'Bearer <S>')"),
+    (Sql, "\\connect host=db user=app password=<S>"),
+    (
+        Sql,
+        "select dblink('dbname=a password=<S> host=b', 'select 1');",
+    ),
     (Redis, "AUTH <S>"),
     (Redis, "auth default <S>"),
     (Redis, "CONFIG SET requirepass \"<S>\""),
@@ -202,6 +207,7 @@ const HARMLESS: &[(Language, &str)] = &[
     (Sql, "SELECT * FROM users WHERE password IS NULL;"),
     (Sql, "ALTER USER app WITH PASSWORD NULL;"),
     (Sql, "CREATE TABLE t (id int PRIMARY KEY, secret text);"),
+    (Sql, "SELECT 1 FROM u WHERE password = $1 AND user = $2;"),
     (Sql, "SET password_encryption = 'scram-sha-256';"),
     (
         Sql,
