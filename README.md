@@ -111,7 +111,7 @@ Commands reported, in public collections that have next to no secrets:
 | [Documents of Kubernetes](https://github.com/kubernetes/website) | 4,279 | 18 | 16 | 28 | 12 |
 | [Documents of Terraform](https://github.com/hashicorp/web-unified-docs) | 928 | 0 | 3 | 10 | 1 |
 
-Every certain one was read. In the documents they are made up passwords, keys and tokens that look real, most of them after `docker swarm join --token` and `kubeadm join --token`, and `ahoj` after `openssl passwd`. In the course they are real. Most of the possible ones there are keys that were pasted as a command. `tests/ordinary.txt` has 800 more commands of which none is certain. In the [test commands of histclean](https://github.com/mk24x7/histclean), another tool of this kind, 41 have a secret. With random letters where they say EXAMPLE, histsecret is certain of 36 of them and finds 2 possible, and shellclear finds 33. `make accuracy` repeats the first table.
+Every certain one was read. In the documents they are made up passwords, keys and tokens that look real, most of them after `docker swarm join --token` and `kubeadm join --token`. In the course they are real. Most of the possible ones there are keys that were pasted as a command. `tests/ordinary.txt` has 800 more commands of which none is certain. In the [test commands of histclean](https://github.com/mk24x7/histclean), another tool of this kind, 41 have a secret. With random letters where they say EXAMPLE, histsecret is certain of 36 of them and finds 2 possible, and shellclear finds 33. `make accuracy` repeats the first table.
 
 ### Speed
 
