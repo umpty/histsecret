@@ -221,7 +221,7 @@ fn a_program_that_is_open_brings_them_back_and_the_exit_code_says_so() {
     let home = Home::with(&[(program.history, &format!("password = '{}'\n1\n", secret(1)))]);
     let terminal = Terminal::open(&home, program.open, program.marker);
     let run = home.run(&["remove", "--yes", "--quiet"]);
-    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    assert_eq!(run.code, Some(4), "{}", run.stderr);
     assert!(
         run.stderr.contains("Close it and remove them again"),
         "{}",

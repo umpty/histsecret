@@ -45,15 +45,13 @@ impl Program {
         }
     }
 
-    /// Whether the program can replace its whole history by what it has in
-    /// memory, also by what was removed from the file since it started. bash and
-    /// zsh do so with some settings and commands, such as `fc -W`.
+    /// Whether the program always replaces its whole history by what it has in
+    /// memory, also by what was removed from the file since it started. Whether
+    /// bash and zsh do so depends on their settings.
     pub fn writes_back(self) -> bool {
         matches!(
             self,
-            Self::Bash
-                | Self::Zsh
-                | Self::Psql
+            Self::Psql
                 | Self::Mysql
                 | Self::Mariadb
                 | Self::Sqlite

@@ -14,6 +14,8 @@ pub struct Word {
     /// Whether each byte is part of something that the shell replaces, such as
     /// `$NAME` or `$(command)`.
     replaced: Vec<bool>,
+    /// Where text from another place starts, in what `printf` makes of words.
+    seams: Vec<usize>,
 }
 
 impl Word {
@@ -26,6 +28,78 @@ impl Word {
     /// Where a part of the word was typed, without quotes around it.
     pub fn typed(&self, part: &Range<usize>) -> Range<usize> {
         self.places[part.start].start..self.places[part.end - 1].end
+    }
+
+    /// Whether something between its first and last byte was not taken over.
+    pub fn is_quoted_inside(&self) -> bool {
+        let all = 0..self.bytes.len();
+        !all.is_empty() && self.typed(&all).len() > self.bytes.len()
+    }
+
+    /// The places where a part was typed, which are several when it comes from
+    /// several words.
+    pub fn typed_parts(&self, part: &Range<usize>) -> Vec<Range<usize>> {
+        let inside = self.seams.iter().filter(|seam| part.contains(seam));
+        let mut from = part.start;
+        let mut parts = Vec::new();
+        for end in inside.chain([&part.end]) {
+            if from < *end {
+                parts.push(self.typed(&(from..*end)));
+            }
+            from = *end;
+        }
+        parts
+    }
+
+    /// What `printf` writes with this word as its format. The format is used
+    /// again until no argument is left.
+    pub fn printed(&self, arguments: &[Self]) -> Vec<Self> {
+        let mut arguments = arguments.iter().peekable();
+        let mut texts = Vec::new();
+        loop {
+            let before = arguments.len();
+            texts.push(self.printed_once(&mut arguments));
+            if arguments.len() == 0 || arguments.len() == before {
+                return texts;
+            }
+        }
+    }
+
+    fn printed_once<'a>(&self, arguments: &mut impl Iterator<Item = &'a Self>) -> Self {
+        let mut text = Self::default();
+        let mut at = 0;
+        while at < self.bytes.len() {
+            let rest = &self.bytes[at..];
+            let options = |byte: &&u8| byte.is_ascii_digit() || b"-+ #.*'".contains(byte);
+            let length = 2 + rest[1..].iter().take_while(options).count();
+            let end = at + length;
+            match rest {
+                [b'%', b'%', ..] => {
+                    text.push(b'%', self.typed(&(at..at + 2)), false);
+                    at += 2;
+                }
+                [b'%', ..] if self.bytes.get(end - 1).is_some_and(u8::is_ascii_alphabetic) => {
+                    text.seams.push(text.bytes.len());
+                    if let Some(argument) = arguments.next() {
+                        text.bytes.extend(&argument.bytes);
+                        text.places.extend(argument.places.iter().cloned());
+                        text.replaced.extend(&argument.replaced);
+                    }
+                    text.seams.push(text.bytes.len());
+                    at = end;
+                }
+                [b'\\', b'n', ..] => {
+                    text.push(b'\n', self.typed(&(at..at + 2)), false);
+                    at += 2;
+                }
+                [byte, ..] => {
+                    text.push(*byte, self.places[at].clone(), self.replaced[at]);
+                    at += 1;
+                }
+                [] => {}
+            }
+        }
+        text
     }
 
     /// How many bytes of a part are as they were typed.

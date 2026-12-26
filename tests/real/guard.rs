@@ -211,6 +211,38 @@ fn a_guarded_bash_loses_no_other_command() {
     }
 }
 
+/// The first shell saves its commands while the second is open, which had a
+/// secret taken out.
+#[test]
+fn two_guarded_bashes_lose_nothing() {
+    if !has("bash") {
+        return;
+    }
+    for settings in ["", "trap 'history -a' DEBUG"] {
+        for old in ["", "echo old\n"] {
+            let settings =
+                format!("PATH=<P>:$PATH\n{settings}\neval \"$(histsecret guard bash)\"\n");
+            let settings = with_program(&settings);
+            let home = Home::with(&[(".bashrc", &settings), (".bash_history", old)]);
+            let secret = secret(7);
+            let mut first = Terminal::open(&home, "bash -i", shell_marker);
+            let mut second = Terminal::open(&home, "bash -i", shell_marker);
+            for line in ["echo a1", "echo a2", "echo a3"] {
+                first.enter(line);
+            }
+            second.enter(&format!("mysql -p{secret}"));
+            second.enter("echo b1");
+            first.close("exit");
+            second.close("exit");
+            let saved = home.text(".bash_history");
+            assert!(!saved.contains(&secret), "{settings} {saved}");
+            for line in ["echo a1\n", "echo a2\n", "echo a3\n", "echo b1\n", old] {
+                assert!(saved.contains(line), "{settings} {line} {saved}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_guarded_bash_without_a_file_forgets_a_secret() {
     if !has("bash") {

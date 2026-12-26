@@ -25,6 +25,21 @@ const SECRETS: &[(Language, &str)] = &[
     (Shell, "echo '<S>' | sudo -S apt update"),
     (Shell, "echo 'me:<S>' | sudo chpasswd"),
     (Shell, "printf '%s\\n' <S> | gh auth login --with-token"),
+    (Shell, "printf 'password=%s\\n' '<S>' > f"),
+    (Shell, "printf 'user=%s password=%s\\n' ada <S>"),
+    (Shell, "printf '%s:%s\\n' ada <S> | chpasswd"),
+    (Shell, "printf -- '{\"password\":\"%s\"}' <S>"),
+    (Shell, "printf 'user %s %s\\n' a1 b2 c3 d4 password=<S>"),
+    (
+        Shell,
+        "curl -d {\\\"password\\\": \\\"<S>\\\"} https://corp.io",
+    ),
+    (
+        Shell,
+        "vault login -method=userpass username=ada password=<S>",
+    ),
+    (Shell, "twine upload -u ada -p <S> dist/a"),
+    (Shell, "rabbitmqctl add_user ada <S>"),
     (Shell, "sudo -S ls <<< '<S>'"),
     (Shell, "curl -u me:<S> https://api.corp.io/v1"),
     (Shell, "curl -sSu 'me:<S>' https://api.corp.io/v1"),
@@ -347,6 +362,33 @@ const HARMLESS: &[(Language, &str)] = &[
     (Shell, "az keyvault secret show --name db2 --vault-name kv1"),
     (Shell, "az storage account keys list -n store1 -g rg2"),
     (Shell, "passwd bob"),
+    (Shell, "export NOMAD_TOKEN=\"<first token2 to use>\""),
+    (Shell, "TOKEN=GitHub"),
+    (Shell, "curl https://token:TOKEN@corp.io/a@b1"),
+    (
+        Shell,
+        "ldapsearch -b 'DC=corp1-with-a-long-name-2,DC=io' -w '' uid=a",
+    ),
+    (
+        Shell,
+        "grep -r -- '-----BEGIN RSA PRIVATE KEY----- and more of it' .",
+    ),
+    (Shell, "openssl enc -aes256 -k <KEY> -d -in a.enc"),
+    (
+        Shell,
+        "az storage blob list --connection-string 'Endpoint=https://a.io;Id=x;Secret=xxx'",
+    ),
+    (
+        Shell,
+        "az storage blob list --account-name a1 --account-key 0000-0000",
+    ),
+    (
+        Shell,
+        "docker exec db bash -c 'mysqladmin --password=\"$(cat /run/secrets/pw1)\" ping'",
+    ),
+    (Shell, "ibmcloud login --apikey @path/to/key1.json"),
+    (Shell, "patator ssh_login user=FILE0 password=FILE1"),
+    (Shell, "psexec.py -hashes LM_Hash:NT_Hash corp/ada@h1"),
     (Shell, "systemd-cryptenroll --password path/to/luks2_disk"),
     (
         Shell,
@@ -399,7 +441,10 @@ fn finds_all_of_every_secret() {
                 && found.place.end >= at + secret.len()),
             "{command}: {found:?}"
         );
-        assert_eq!(found.len(), 1, "{command}: {found:?}");
+        let has_secret = |found: &Found| {
+            find(&text.as_bytes()[found.place.clone()], secret.as_bytes()).is_some()
+        };
+        assert!(found.iter().all(has_secret), "{command}: {found:?}");
     }
 }
 
@@ -427,6 +472,27 @@ fn a_program_after_an_unknown_one_is_possible() {
     assert_eq!(found.len(), 1);
     assert!(!found[0].is_certain);
     assert_eq!(secrets(b"brew install mysql -p", Shell), []);
+}
+
+/// Commands that people type every day, with names and values that look a little
+/// like a secret.
+#[test]
+fn is_never_certain_about_ordinary_commands() {
+    for command in include_str!("../../tests/ordinary.txt").lines() {
+        let found = secrets(command.as_bytes(), Shell);
+        assert!(
+            !found.iter().any(|found| found.is_certain),
+            "{command}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn covers_what_printf_puts_into_a_format() {
+    let text = b"printf 'password=%s\\n' 'Tr0ub4dor' > f";
+    let found = secrets(text, Shell);
+    assert_eq!(found.len(), 1);
+    assert_eq!(&text[found[0].place.clone()], b"Tr0ub4dor");
 }
 
 #[test]

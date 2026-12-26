@@ -122,8 +122,40 @@ pub fn words_of(secret: &[u8]) -> impl Iterator<Item = &[u8]> {
 
 /// Whether a value is so unusual that it is the same secret wherever it stands.
 pub fn is_telling(secret: &[u8]) -> bool {
-    const SHORTEST: usize = 6;
+    const SHORTEST: usize = 8;
     secret.len() >= SHORTEST && value::classify(secret, secret.len()) == value::Class::Strong
+}
+
+/// The words that are written with quotes or a backslash in them, in which a
+/// secret can look different, as in `"kestrel"-9blue`.
+pub fn quoted_words(text: &[u8], language: Language) -> Vec<Word> {
+    let is_shell = matches!(
+        language,
+        Language::Shell | Language::Fish | Language::PowerShell
+    );
+    if !is_shell || !text.iter().any(|byte| b"\"'\\`".contains(byte)) {
+        return Vec::new();
+    }
+    let commands = words::split(text, language).commands;
+    let words = commands.into_iter().flat_map(|command| command.words);
+    words.filter(Word::is_quoted_inside).collect()
+}
+
+/// The place with the quote before or after it, when it has only one of the two.
+pub fn with_quotes(text: &[u8], place: Range<usize>) -> Range<usize> {
+    for quote in *b"\"'" {
+        let is_quote = |at: Option<usize>| at.and_then(|at| text.get(at)) == Some(&quote);
+        if text[place.clone()].split(|byte| *byte == quote).count() % 2 == 1 {
+            continue;
+        }
+        if is_quote(place.start.checked_sub(1)) {
+            return place.start - 1..place.end;
+        }
+        if is_quote(Some(place.end)) {
+            return place.start..place.end + 1;
+        }
+    }
+    place
 }
 
 /// Whether a copy of a secret is one, and not a part of a longer word that has
@@ -188,10 +220,15 @@ fn shell(text: &[u8], language: Language, depth: usize, found: &mut Vec<Found>) 
     }
     for command in &line.commands {
         let places = places(&command.words, depth);
+        let patterns = command::patterns(&command.words);
+        for output in command::printed(command) {
+            printed(text, &output, found);
+        }
         assignments(&command.words, language, found);
         if depth == 0 {
             setting(text, &command.words, found);
         }
+        fields(&command.words, found);
         for (at, word) in command.words.iter().enumerate() {
             if word.bytes.is_empty() {
                 continue;
@@ -201,12 +238,39 @@ fn shell(text: &[u8], language: Language, depth: usize, found: &mut Vec<Found>) 
                 |range| word.typed(&range),
                 found,
                 |text, found| {
-                    pair::find(text, places[at], |range| word.literal(range), found);
+                    let before = found.len();
+                    let is_alias = command.words[0].bytes == b"alias";
+                    if !is_alias {
+                        pair::find(text, places[at], |range| word.literal(range), found);
+                    }
+                    let outside = found.len();
                     let is_command =
                         text.contains(&b' ') && places[at] != Place::Message && depth < DEEPEST;
                     if is_command {
-                        shell(text, Language::Shell, depth + 1, found);
-                        query::sql(text, found);
+                        // In `NAME="value"` the value can be a command line, and the
+                        // name is not a part of it.
+                        let start = match places[at] {
+                            Place::Command => 0,
+                            _ => command::assigned(text),
+                        };
+                        within(
+                            &text[start..],
+                            |range| start + range.start..start + range.end,
+                            found,
+                            |text, found| shell(text, Language::Shell, depth + 1, found),
+                        );
+                        query::quoted_sql(text, found);
+                    }
+                    // The search inside of a command line knows more about it.
+                    if is_command && places[at] == Place::Command {
+                        for secret in &mut found[before..outside] {
+                            secret.is_certain = false;
+                        }
+                    }
+                    if patterns[at] || query::is_question(text) {
+                        for secret in &mut found[before..] {
+                            secret.is_certain = false;
+                        }
                     }
                 },
             );
@@ -226,10 +290,29 @@ fn shell(text: &[u8], language: Language, depth: usize, found: &mut Vec<Found>) 
     }
 }
 
+/// The names and values in what `printf` writes, line by line.
+fn printed(typed: &[u8], text: &Word, found: &mut Vec<Found>) {
+    let mut start = 0;
+    for line in text.bytes.split(|byte| *byte == b'\n') {
+        let place = |range: &Range<usize>| start + range.start..start + range.end;
+        let mut inside = Vec::new();
+        let literal = |range: &Range<usize>| text.literal(&place(range));
+        pair::find(line, Place::Word, literal, &mut inside);
+        for secret in inside {
+            let is_text =
+                |place: &Range<usize>| typed[place.clone()].iter().any(u8::is_ascii_alphanumeric);
+            let parts = text.typed_parts(&place(&secret.place)).into_iter();
+            found.extend(parts.filter(is_text).map(|place| Found { place, ..secret }));
+        }
+        start += line.len() + 1;
+    }
+}
+
 /// What each word of a command is: a command line for another shell, a message,
 /// or anything else.
 fn places(words: &[Word], depth: usize) -> Vec<Place> {
     let shells = command::shells(words);
+    let is_said = command::says(words);
     let mut before: &[u8] = b"";
     words
         .iter()
@@ -239,7 +322,7 @@ fn places(words: &[Word], depth: usize) -> Vec<Place> {
                 before.starts_with(b"-") && !before.starts_with(b"--") && before.ends_with(b"c");
             let is_command =
                 is_script || before == b"--command" || shells.is_some_and(|start| at > start);
-            let place = if [&b"-m"[..], b"--message", b"-am"].contains(&before) {
+            let place = if is_said || [&b"-m"[..], b"--message", b"-am"].contains(&before) {
                 Place::Message
             } else if is_command && depth < DEEPEST && word.bytes.contains(&b' ') {
                 Place::Command
@@ -285,6 +368,22 @@ fn setting(text: &[u8], words: &[Word], found: &mut Vec<Found>) {
             typed.end + rest.len()
         };
         pair::setting(bare, value, typed.start..end, found);
+    }
+}
+
+/// `{\"password\": \"value\"}` without quotes around it, which are two words.
+fn fields(words: &[Word], found: &mut Vec<Found>) {
+    for pair in words.windows(2) {
+        let [name, value] = pair else { continue };
+        let name = name.bytes.strip_suffix(b"\":").and_then(|start| {
+            let quote = start.iter().rposition(|byte| *byte == b'"')?;
+            Some(&start[quote + 1..])
+        });
+        let text = value.bytes.strip_prefix(b"\"");
+        let length = text.and_then(|text| text.iter().position(|byte| *byte == b'"'));
+        if let (Some(name), Some(length)) = (name, length) {
+            pair::field(name, value, 1..length + 1, found);
+        }
     }
 }
 

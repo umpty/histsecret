@@ -39,10 +39,16 @@ A removed secret is not safe again. It can still be in backups, snapshots,
 synchronized copies, the memory of open programs and the unused space of the
 disk, and others can have read it. Replace it, then remove it.
 
-Programs that are open are named, with what makes them forget. All but fish and
-PowerShell can write what they remember back, and then the exit code is 1. bash
-and zsh do so with some settings, such as unsetopt append_history. python, node,
-redis-cli, psql, mysql, mariadb, sqlite and less always do, so close them first.
+Programs that are open are named, with what makes them forget. When one of them
+writes back what it remembers, the exit code is 4. python, node, redis-cli,
+psql, mysql, mariadb, sqlite and less always do, so close them first. bash does
+with history -w in its settings, and zsh with fc -W or without append_history.
+When the settings have lines that are not understood, the exit code is 4 too.
+What was entered in an open shell is not known.
+
+A secret in a bash that is open is best removed from there. In one line, this
+saves what is not saved yet, removes the secrets and makes that bash forget:
+  history -a; histsecret remove --yes; history -c; history -r
 
 With --json every line is one command as in find, with one more field:
   action    removed or masked, with --dry-run would_remove or would_mask

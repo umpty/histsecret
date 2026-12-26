@@ -10,7 +10,8 @@ use crate::history::{self, History};
 use crate::open;
 use crate::problem::{Note, Problem, escape};
 use crate::program::Program;
-use crate::source::{self, Environment, Source};
+use crate::settings::Rewrites;
+use crate::source::{self, Environment, Source, Sources};
 
 /// The histories that were read, and whether that worked for all of them.
 pub(super) struct Loaded {
@@ -18,9 +19,20 @@ pub(super) struct Loaded {
     pub(super) is_complete: bool,
     /// The real paths of those that a program can be writing now.
     pub(super) live: BTreeSet<PathBuf>,
+    /// Which shells replace their whole history when they save it.
+    rewrites: Vec<(Program, Rewrites)>,
 }
 
 impl Loaded {
+    /// Whether an open program writes back what was removed.
+    pub(super) fn rewrites(&self, program: Program) -> Rewrites {
+        if program.writes_back() {
+            return Rewrites::Yes;
+        }
+        let of_shell = self.rewrites.iter().find(|(shell, _)| *shell == program);
+        of_shell.map_or(Rewrites::No, |(_, rewrites)| *rewrites)
+    }
+
     pub(super) fn code(&self, is_done: bool) -> u8 {
         match (is_done, self.is_complete) {
             (_, false) => UNFINISHED,
@@ -34,18 +46,22 @@ pub(super) fn load(selection: &Selection) -> Result<Loaded, Failure> {
     let environment = Environment::new(|name| std::env::var_os(name));
     let mut notes = Vec::new();
     let mut live;
+    let rewrites;
     let results: Vec<_> = if selection.files.is_empty() {
         let sources = source::sources(&environment?);
         notes = sources.notes;
         live = sources.found;
+        rewrites = sources.rewrites;
         live.iter()
             .map(|source| named(&source.path, Some(source.program)))
             .collect()
     } else {
-        live = environment.map_or_else(
-            |_| Vec::new(),
-            |environment| source::sources(&environment).found,
+        let sources = environment.map_or_else(
+            |_| Sources::default(),
+            |environment| source::sources(&environment),
         );
+        live = sources.found;
+        rewrites = sources.rewrites;
         let wanted: BTreeSet<PathBuf> = selection
             .files
             .iter()
@@ -59,8 +75,14 @@ pub(super) fn load(selection: &Selection) -> Result<Loaded, Failure> {
     };
     live.retain(|source| !source.is_copy);
     notes.extend(unsaved(&live, &open::open_programs()));
-    notes.iter().for_each(complain);
-    let is_unresolved = |note: &Note| matches!(note, Note::Unresolved { .. });
+    let is_detail = |note: &Note| matches!(note, Note::Skipped { .. });
+    for note in &notes {
+        if !(selection.quiet && is_detail(note)) {
+            complain(note);
+        }
+    }
+    let is_unresolved =
+        |note: &Note| matches!(note, Note::Unresolved { .. } | Note::LargeSettings(_));
     let mut loaded = Loaded {
         histories: Vec::new(),
         is_complete: !notes.iter().any(is_unresolved),
@@ -68,6 +90,7 @@ pub(super) fn load(selection: &Selection) -> Result<Loaded, Failure> {
             .iter()
             .filter_map(|source| fs::canonicalize(&source.path).ok())
             .collect(),
+        rewrites,
     };
     for result in results {
         match result {

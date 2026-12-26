@@ -1,18 +1,69 @@
 //! What the settings of a shell say about its history, read without running
 //! them: assignments, the files that they read, and loops over files.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use regex::bytes::{Regex, RegexBuilder};
 
 /// Files that read each other could go on forever.
 const DEEPEST: usize = 8;
 const MOST_FILES: usize = 500;
 /// A loop over files gives a variable several values.
 const MOST_VALUES: usize = 200;
-const LARGEST: u64 = 4 << 20;
+const LARGEST: u64 = 1 << 20;
+/// No path is longer.
+const LONGEST_WORD: usize = 8 << 10;
+/// How many bytes are read in vain for the ends of quotes that have none.
+const PATIENCE: usize = 4 << 20;
+/// Directories of packages. What they bring does not choose a history.
+const PACKAGES: [&str; 7] = [
+    "/usr",
+    "/opt",
+    "/nix",
+    "/snap",
+    "/System",
+    "/etc/profile.d",
+    "/etc/zsh/zshrc.d",
+];
+/// Commands of which the output is run in the settings of many people, and that
+/// say nothing about a history.
+const HARMLESS: [&[u8]; 20] = [
+    // The settings that Alpine brings with zsh.
+    b"/etc/zsh/zshrc.d/",
+    b"source \"$_plugin\"",
+    b"histsecret guard",
+    b"path_helper",
+    b"brew shellenv",
+    b"dircolors",
+    b"lesspipe",
+    b"ssh-agent",
+    b"direnv hook",
+    b"zoxide init",
+    b"starship init",
+    b"pyenv init",
+    b"pyenv virtualenv-init",
+    b"rbenv init",
+    b"nodenv init",
+    b"jenv init",
+    b"fnm env",
+    b"mise activate",
+    b"completion",
+    b"fzf --",
+];
+
+/// Whether a shell replaces its whole history file by what it remembers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rewrites {
+    No,
+    Yes,
+    /// Its settings have lines that are not understood.
+    Unknown,
+}
 
 type Values = Vec<Vec<u8>>;
 type Get<'a> = &'a dyn Fn(&str) -> Option<OsString>;
@@ -27,6 +78,12 @@ pub struct Settings<'a> {
     pub histories: Vec<PathBuf>,
     /// Lines that name a history in a way that is not understood.
     pub unresolved: Vec<(PathBuf, usize)>,
+    /// Lines that run or read something that is not looked at.
+    pub skipped: BTreeMap<PathBuf, BTreeSet<usize>>,
+    pub too_large: Vec<PathBuf>,
+    has_rewriting_command: bool,
+    /// `append_history` of zsh, and the options that do the same.
+    adds: [bool; 4],
 }
 
 impl<'a> Settings<'a> {
@@ -39,6 +96,22 @@ impl<'a> Settings<'a> {
             depth: 0,
             histories: Vec::new(),
             unresolved: Vec::new(),
+            skipped: BTreeMap::new(),
+            too_large: Vec::new(),
+            has_rewriting_command: false,
+            adds: [true, false, false, false],
+        }
+    }
+
+    pub fn rewrites(&self) -> Rewrites {
+        let is_prompt =
+            (self.get)("PROMPT_COMMAND").is_some_and(|prompt| is_rewriting(prompt.as_bytes()));
+        if self.has_rewriting_command || is_prompt || !self.adds.contains(&true) {
+            Rewrites::Yes
+        } else if self.skipped.is_empty() && self.too_large.is_empty() {
+            Rewrites::No
+        } else {
+            Rewrites::Unknown
         }
     }
 
@@ -82,24 +155,68 @@ impl<'a> Settings<'a> {
     }
 
     pub fn read(&mut self, path: &Path) {
-        let is_small =
-            fs::metadata(path).is_ok_and(|details| details.is_file() && details.len() <= LARGEST);
-        if !is_small || self.depth >= DEEPEST || self.files.len() >= MOST_FILES {
+        let Some(details) = fs::metadata(path).ok().filter(fs::Metadata::is_file) else {
             return;
-        }
+        };
         let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
         if !self.files.insert(real) {
             return;
         }
+        if details.len() > LARGEST {
+            self.too_large.push(path.to_owned());
+            return;
+        }
         let Ok(content) = fs::read(path) else { return };
+        self.read_text(&content, path, 1);
+    }
+
+    fn read_text(&mut self, content: &[u8], path: &Path, first_line: usize) {
         self.depth += 1;
-        for command in commands(&content) {
-            let line = content[..command.start]
-                .split(|byte| *byte == b'\n')
-                .count();
+        let (mut line, mut at) = (first_line, 0);
+        for command in commands(content) {
+            let breaks = content[at..command.start].split(|byte| *byte == b'\n');
+            line += breaks.count() - 1;
+            at = command.start;
             self.run(&command.words, path, line);
         }
         self.depth -= 1;
+    }
+
+    fn skip(&mut self, words: &[&[u8]], file: &Path, line: usize) {
+        let is_package = PACKAGES.iter().any(|directory| file.starts_with(directory));
+        let text = words.join(&b" "[..]);
+        let is_harmless = HARMLESS
+            .iter()
+            .any(|known| crate::format::find(&text, known).is_some());
+        if !is_package && !is_harmless {
+            self.skipped
+                .entry(file.to_owned())
+                .or_default()
+                .insert(line);
+        }
+    }
+
+    /// `setopt`, `unsetopt` and `set -o` of zsh, which ignores capitals and
+    /// underscores in the names.
+    fn option(&mut self, name: &[u8], is_on: bool) {
+        const ADDING: [&[u8]; 4] = [
+            b"appendhistory",
+            b"sharehistory",
+            b"incappendhistory",
+            b"incappendhistorytime",
+        ];
+        let name: Vec<u8> = name
+            .iter()
+            .filter(|byte| **byte != b'_')
+            .map(u8::to_ascii_lowercase)
+            .collect();
+        let (name, is_on) = match name.strip_prefix(b"no") {
+            Some(name) => (name.to_vec(), !is_on),
+            None => (name, is_on),
+        };
+        if let Some(at) = ADDING.iter().position(|known| *known == name) {
+            self.adds[at] = is_on;
+        }
     }
 
     fn run(&mut self, words: &[&[u8]], file: &Path, line: usize) {
@@ -117,20 +234,60 @@ impl<'a> Settings<'a> {
         }
         for word in words {
             match assignment(word) {
-                Some((name, value)) => {
-                    let value = self.value(value);
+                Some((name, before, value)) => {
+                    let value = self.value(value).and_then(|end| {
+                        if !before {
+                            return Some(end);
+                        }
+                        let start = self.values(name)?;
+                        let all = |start: &Vec<u8>| {
+                            let start = start.clone();
+                            end.iter()
+                                .map(move |end| [&start[..], end].concat())
+                                .collect::<Vec<_>>()
+                        };
+                        let values: Values = start.iter().flat_map(all).take(MOST_VALUES).collect();
+                        Some(values)
+                            .filter(|values| values.iter().all(|value| value.len() <= LONGEST_WORD))
+                    });
                     self.assign(name, value, file, line);
                 }
                 None => self.assign_unset(word, file, line),
             }
         }
-        if let [b"source" | b".", name, ..] = words {
-            for path in self.value(name).unwrap_or_default() {
-                let path = self.path(&path);
-                if path.is_absolute() {
-                    self.read(&path);
+        self.has_rewriting_command |= is_rewriting(&words.join(&b" "[..]));
+        match words {
+            [b"setopt", names @ ..] => names.iter().for_each(|name| self.option(name, true)),
+            [b"unsetopt", names @ ..] => names.iter().for_each(|name| self.option(name, false)),
+            [b"set", b"-o", name, ..] => self.option(name, true),
+            [b"set", b"+o", name, ..] => self.option(name, false),
+            [b"source" | b".", rest @ ..] => {
+                let paths = rest.first().and_then(|name| self.value(name));
+                let paths: Option<Vec<PathBuf>> =
+                    paths.map(|paths| paths.iter().map(|path| self.path(path)).collect());
+                let is_full = self.depth >= DEEPEST || self.files.len() >= MOST_FILES;
+                match paths.filter(|paths| !is_full && paths.iter().all(|path| path.is_absolute()))
+                {
+                    Some(paths) => paths.iter().for_each(|path| self.read(path)),
+                    None => self.skip(words, file, line),
                 }
             }
+            [b"eval", rest @ ..] => {
+                let parts: Option<Vec<Vec<u8>>> = rest
+                    .iter()
+                    .map(|word| self.value(word)?.into_iter().next())
+                    .collect();
+                match parts.filter(|_| self.depth < DEEPEST) {
+                    Some(parts) => self.read_text(&parts.join(&b' '), file, line),
+                    None => self.skip(words, file, line),
+                }
+            }
+            [b"printf", b"-v", b"HISTFILE", ..] => self.assign(b"HISTFILE", None, file, line),
+            [b"printf", b"-v", name, ..] => {
+                self.variables.remove(*name);
+                self.skip(words, file, line);
+            }
+            _ => {}
         }
     }
 
@@ -159,6 +316,7 @@ impl<'a> Settings<'a> {
     /// that one is understood.
     fn assign_unset(&mut self, word: &[u8], file: &Path, line: usize) {
         let mut at = 0;
+        let word = &word[..word.len().min(LONGEST_WORD)];
         while let Some(start) = crate::format::find(&word[at..], b"${") {
             let start = at + start;
             let Some((name, sign, other)) = braces(&word[start..]) else {
@@ -175,8 +333,8 @@ impl<'a> Settings<'a> {
 
     /// What a word can become, or nothing when that takes more than reading.
     fn value(&self, word: &[u8]) -> Option<Values> {
-        if let Some(at) = crate::format::find(word, b"\\\n") {
-            return self.value(&[&word[..at], &word[at + 2..]].concat());
+        if word.len() > LONGEST_WORD {
+            return None;
         }
         let mut values: Values = vec![Vec::new()];
         let mut is_pattern = false;
@@ -198,8 +356,11 @@ impl<'a> Settings<'a> {
                 (b'\\', _) if at + 1 < word.len() => {
                     length = 2;
                     part = vec![vec![word[at + 1]]];
+                    if word[at + 1] == b'\n' {
+                        part = vec![Vec::new()];
+                    }
                 }
-                (b'~', None) if at == 0 && word.get(1).is_none_or(|byte| *byte == b'/') => {
+                (b'~', None) if values == [b""] && word.get(1).is_none_or(|byte| *byte == b'/') => {
                     part = self.values(b"HOME")?;
                 }
                 (b'$', _) => (part, length) = self.parameter(&word[at..])?,
@@ -207,12 +368,21 @@ impl<'a> Settings<'a> {
                 (b'*' | b'?', None) => is_pattern = true,
                 _ => {}
             }
-            values = values
-                .iter()
-                .flat_map(|start| part.iter().map(move |end| [&start[..], end].concat()))
-                .take(MOST_VALUES)
-                .collect();
+            if let [end] = &part[..] {
+                for value in &mut values {
+                    value.extend(end);
+                }
+            } else {
+                values = values
+                    .iter()
+                    .flat_map(|start| part.iter().map(move |end| [&start[..], end].concat()))
+                    .take(MOST_VALUES)
+                    .collect();
+            }
             at += length;
+            if values.iter().any(|value| value.len() > LONGEST_WORD) {
+                return None;
+            }
         }
         if is_pattern {
             values = values.iter().flat_map(|value| matching(value)).collect();
@@ -311,10 +481,28 @@ fn name_length(text: &[u8]) -> usize {
     text.iter().take_while(is_part).count()
 }
 
-fn assignment(word: &[u8]) -> Option<(&[u8], &[u8])> {
+/// The name, whether the value comes after the one that it has, and the value.
+fn assignment(word: &[u8]) -> Option<(&[u8], bool, &[u8])> {
     let length = name_length(word);
-    let value = word[length..].strip_prefix(b"=")?;
-    (length > 0).then_some((&word[..length], value))
+    let rest = &word[length..];
+    let (is_added, value) = match rest.strip_prefix(b"+=") {
+        Some(value) => (true, value),
+        None => (false, rest.strip_prefix(b"=")?),
+    };
+    (length > 0).then_some((&word[..length], is_added, value))
+}
+
+/// Whether a command, or one in its quotes, writes the whole history file from
+/// memory.
+fn is_rewriting(text: &[u8]) -> bool {
+    static FORM: OnceLock<Regex> = OnceLock::new();
+    let form = FORM.get_or_init(|| {
+        RegexBuilder::new(r"\b(?:history\s+-[a-z]*w|fc\s+-[A-Za-z]*W)")
+            .unicode(false)
+            .build()
+            .expect("the pattern is a constant that a test uses")
+    });
+    form.is_match(text)
 }
 
 /// The parts of `${NAME`, a sign such as `:-`, and what follows up to `}`.
@@ -357,6 +545,7 @@ struct Command<'a> {
 
 /// The commands of a file, with their words as they are typed.
 fn commands(content: &[u8]) -> Vec<Command<'_>> {
+    let mut patience = PATIENCE;
     let mut commands = vec![Command {
         start: 0,
         words: Vec::new(),
@@ -375,7 +564,7 @@ fn commands(content: &[u8]) -> Vec<Command<'_>> {
             }
             b'#' => at += line_length(&content[at..]),
             _ => {
-                let length = word_length(&content[at..]);
+                let length = word_length(&content[at..], &mut patience);
                 if let Some(command) = commands.last_mut() {
                     if command.words.is_empty() {
                         command.start = at;
@@ -396,10 +585,13 @@ fn line_length(text: &[u8]) -> usize {
 }
 
 /// The length of a word with its quotes, `$( )` and `${ }`. A quote that is
-/// never closed ends with its line.
-fn word_length(text: &[u8]) -> usize {
+/// never closed ends with its line, and so does every word when there were many
+/// of them.
+fn word_length(text: &[u8], patience: &mut usize) -> usize {
     let mut open: Vec<u8> = Vec::new();
     let mut at = 0;
+    let line = text;
+    let text = &text[..text.len().min(*patience)];
     while at < text.len() {
         let byte = text[at];
         let last = open.last().copied();
@@ -424,10 +616,11 @@ fn word_length(text: &[u8]) -> usize {
         }
         at += 1;
     }
-    if open.is_empty() {
+    if open.is_empty() && !text.is_empty() {
         text.len()
     } else {
-        line_length(text).max(1)
+        *patience -= text.len();
+        line_length(line).max(1)
     }
 }
 
@@ -468,6 +661,8 @@ mod tests {
             (": \"${HISTFILE:=$HOME/.${SET:-x}/a}\"", ".set/a"),
             (": ${HISTFILE=~/a}", "a"),
             ("HISTFILE=~/a; : ${HISTFILE:=~/b}", "a b"),
+            ("HISTFILE=~/a; HISTFILE+=-$SET", "a a-set"),
+            ("eval 'HISTFILE=~/a'", "a"),
             ("D=$HOME/d\nHISTFILE=${NONE:-${D}}/a", "d/a"),
             ("typeset -g HISTFILE=\\\n~/a", "a"),
             ("if [ 1 ]; then HISTFILE=~/a; fi", "a"),
@@ -490,6 +685,8 @@ mod tests {
     fn says_which_line_it_does_not_understand() {
         for settings in [
             "HISTFILE=$(date)",
+            "HISTFILE+=x",
+            "printf -v HISTFILE %s x",
             "HISTFILE=$UNKNOWN/a",
             "HISTFILE=a",
             "HISTFILE=~/${a[1]}",
@@ -501,6 +698,87 @@ mod tests {
                 "{settings}"
             );
         }
+    }
+
+    /// The settings in one file, with a home directory of its own.
+    fn read<T>(content: &str, look: impl Fn(&Settings) -> T) -> T {
+        let home = tempfile::TempDir::with_prefix("histsecret-test-").expect("a directory");
+        let path = home.path().join("rc");
+        fs::write(&path, content).expect("it is written");
+        let get = |_: &str| None;
+        let mut settings = Settings::new(home.path(), &get);
+        settings.read(&path);
+        look(&settings)
+    }
+
+    #[test]
+    fn names_the_lines_that_it_skips() {
+        for (content, expected) in [
+            ("source \"$UNKNOWN/a\"", vec![1]),
+            ("ls\nif [ 1 ]; then . a; fi\neval \"$(x init)\"", vec![2, 3]),
+            ("source <(x completion zsh)", vec![1]),
+            ("printf -v other '%s' x", vec![1]),
+            (
+                "eval \"$(histsecret guard bash)\"\neval \"$(dircolors -b)\"",
+                vec![],
+            ),
+            ("eval 'HISTSIZE=1'; . ~/none; . /dev/null", vec![]),
+        ] {
+            let lines = read(content, |settings| {
+                settings
+                    .skipped
+                    .values()
+                    .flatten()
+                    .copied()
+                    .collect::<Vec<_>>()
+            });
+            assert_eq!(lines, expected, "{content}");
+        }
+    }
+
+    #[test]
+    fn knows_which_shells_write_everything() {
+        for (content, expected) in [
+            (
+                "shopt -s histappend; PROMPT_COMMAND='history -a'",
+                Rewrites::No,
+            ),
+            ("PROMPT_COMMAND=\"history -a; history -w\"", Rewrites::Yes),
+            ("function bye { history -anw; }", Rewrites::Yes),
+            ("trap 'fc -W' EXIT", Rewrites::Yes),
+            ("unsetopt appendhistory", Rewrites::Yes),
+            ("setopt NO_APPEND_HISTORY", Rewrites::Yes),
+            ("set +o append_history", Rewrites::Yes),
+            ("unsetopt appendhistory; setopt Share_History", Rewrites::No),
+            ("setopt noappendhistory append_history", Rewrites::No),
+            ("eval \"$(unknown)\"", Rewrites::Unknown),
+            ("eval 'history -w'", Rewrites::Yes),
+        ] {
+            let rewrites = |settings: &Settings| settings.rewrites();
+            assert_eq!(read(content, rewrites), expected, "{content}");
+        }
+    }
+
+    #[test]
+    fn reads_large_settings_quickly_and_no_larger_ones() {
+        let start = std::time::Instant::now();
+        for line in [
+            "A=$HOME/b; ls\n",
+            "echo don't\n",
+            "x \"\\\n",
+            "A+=${b:-\n",
+            "$(\n",
+        ] {
+            let content = line.repeat((1 << 20) / line.len());
+            let last = format!("{}\n\nHISTFILE=~/a", &content[..content.len() - 100]);
+            let count = read(&last, |settings| settings.too_large.len());
+            assert_eq!(count, 0);
+        }
+        assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+        read(&"a\n".repeat(1 << 20), |settings| {
+            assert_eq!(settings.too_large.len(), 1);
+            assert_eq!(settings.rewrites(), Rewrites::Unknown);
+        });
     }
 
     #[test]

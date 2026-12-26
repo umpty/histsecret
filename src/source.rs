@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::problem::{Note, Problem};
 use crate::program::Program;
 use crate::save;
-use crate::settings::Settings;
+use crate::settings::{Rewrites, Settings};
 
 type Variables = Box<dyn Fn(&str) -> Option<OsString>>;
 
@@ -42,6 +42,8 @@ impl Source {
 pub struct Sources {
     pub found: Vec<Source>,
     pub notes: Vec<Note>,
+    /// What the settings of the shells say about it.
+    pub rewrites: Vec<(Program, Rewrites)>,
 }
 
 /// What shells read before the first command. A name that does not start with /
@@ -163,6 +165,20 @@ impl Environment {
     }
 }
 
+fn notes_about(settings: &Settings) -> Vec<Note> {
+    let unresolved = settings.unresolved.iter().cloned();
+    let skipped = settings.skipped.iter().map(|(path, lines)| Note::Skipped {
+        path: path.clone(),
+        lines: lines.iter().copied().collect(),
+    });
+    let too_large = settings.too_large.iter().cloned();
+    unresolved
+        .map(|(path, line)| Note::Unresolved { path, line })
+        .chain(skipped)
+        .chain(too_large.map(Note::LargeSettings))
+        .collect()
+}
+
 /// Every history that is there, also copies next to one, such as
 /// `.bash_history.old`.
 pub fn sources(environment: &Environment) -> Sources {
@@ -176,8 +192,12 @@ pub fn sources(environment: &Environment) -> Sources {
     for (program, settings) in &shells {
         let histories = settings.histories.iter().cloned();
         wanted.extend(histories.map(|path| Source::new(*program, path)));
-        let unresolved = settings.unresolved.iter().cloned();
-        notes.extend(unresolved.map(|(path, line)| Note::Unresolved { path, line }));
+        for note in notes_about(settings) {
+            // Both shells can read the same file.
+            if !notes.contains(&note) {
+                notes.push(note);
+            }
+        }
     }
     // A shell passes on what its settings set, and it is not always the shell
     // that started this program.
@@ -257,7 +277,15 @@ pub fn sources(environment: &Environment) -> Sources {
             .filter(|path| path.exists());
         notes.extend(there.map(|path| Note::Unsupported { path, program }));
     }
-    Sources { found, notes }
+    let rewrites = shells
+        .iter()
+        .map(|(program, settings)| (*program, settings.rewrites()))
+        .collect();
+    Sources {
+        found,
+        notes,
+        rewrites,
+    }
 }
 
 /// A directory with several histories, and how their names end.

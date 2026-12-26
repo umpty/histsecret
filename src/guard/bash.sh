@@ -4,6 +4,11 @@ _histsecret_guard() {
   if [[ -n ${_histsecret_last+set} && $last != "$_histsecret_last" ]] && command -v histsecret > /dev/null; then
     new=$(_histsecret_new "$last")
     found=$(builtin printf '%s\n' "$new" | command histsecret check --program bash --numbered --saved-in "${HISTFILE:-/dev/null}")
+    # Without this, bash 3.2 writes the whole file again when it closes, after a
+    # command was taken out, and what other shells added is gone.
+    if [[ -n $found ]] && (( BASH_VERSINFO[0] < 4 )); then
+      shopt -s histappend
+    fi
     if [[ $found == *saved* ]]; then
       builtin history -a
       if builtin printf '%s\n' "$new" | command histsecret check --program bash --numbered --saved-in "$HISTFILE" --remove --quiet > /dev/null; (( $? < 2 )); then

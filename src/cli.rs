@@ -23,6 +23,7 @@ use crate::program::Program;
 const FOUND: u8 = 1;
 const WRONG_USAGE: u8 = 2;
 const UNFINISHED: u8 = 3;
+const CAN_COME_BACK: u8 = 4;
 const GITLEAKS_LICENSE: &str = include_str!("../docs/licenses/gitleaks.txt");
 
 /// Finds passwords, tokens and keys in the history of shells and other programs, removes them safely and keeps new ones out
