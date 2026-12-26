@@ -268,3 +268,88 @@ fn a_password_typed_as_a_command_is_possible() {
         (2..13, false)
     );
 }
+
+mod any_text {
+    use proptest::prelude::*;
+
+    use super::*;
+    use crate::mask::masked;
+
+    const LANGUAGES: [Language; 7] = [Shell, Fish, PowerShell, Sql, Redis, Code, Language::Search];
+
+    /// Pieces that lead to every part of the search.
+    const PIECES: [&str; 48] = [
+        "password",
+        "=",
+        "==",
+        ":",
+        " ",
+        " ",
+        "'",
+        "\"",
+        "\\",
+        "$",
+        "${",
+        "}",
+        "$(",
+        ")",
+        "`",
+        "|",
+        "<<<",
+        "<<E\n",
+        "\nE\n",
+        "\n",
+        "#",
+        "&",
+        ";",
+        "<",
+        ">",
+        "mysql -p",
+        "curl -u ",
+        "a:b",
+        "https://",
+        "@",
+        "/",
+        "--token",
+        "-----BEGIN PRIVATE KEY-----",
+        "-----END ",
+        "echo ",
+        "sudo -S",
+        "set -x ",
+        "$env:A",
+        "Authorization: Bearer ",
+        "identified by '",
+        "auth ",
+        "eyJ",
+        "ghp_",
+        "x",
+        "Ab3$",
+        "\u{e9}",
+        "config set ",
+        "secret create --from-literal=",
+    ];
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: 4000, ..ProptestConfig::default() })]
+
+        #[test]
+        fn never_breaks_the_search(
+            pieces in prop::collection::vec(prop::sample::select(&PIECES[..]), 0..24),
+            bytes in prop::collection::vec(any::<u8>(), 0..12),
+            language in prop::sample::select(&LANGUAGES[..]),
+        ) {
+            let mut text = pieces.concat().into_bytes();
+            text.extend_from_slice(&bytes);
+            text.extend_from_slice(pieces.concat().as_bytes());
+            let found = secrets(&text, language);
+            let mut end = 0;
+            for found in &found {
+                prop_assert!(found.place.start >= end && found.place.end > found.place.start);
+                end = found.place.end;
+            }
+            prop_assert!(end <= text.len());
+            let shown = masked(&text, &found);
+            prop_assert!(!shown.contains(char::is_control));
+        }
+    }
+}
