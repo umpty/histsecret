@@ -121,12 +121,74 @@ fn a_secret_that_is_known_is_found_without_its_name() {
     assert_eq!(home.text(".zsh_history"), "ls\n");
 }
 
+/// The copy stands in a command that has another secret of its own.
+#[test]
+fn a_known_secret_is_found_beside_another_one() {
+    let lines = "export DB_PASSWORD='hunter2-blue'\nmysql -uroot -pTr0ub4dor shop && ./deploy.sh hunter2-blue\n";
+    let home = Home::with(&[(".bash_history", lines)]);
+    for run in [home.run(&["find"]), home.run(&["find", "--json"])] {
+        assert_eq!(run.code, Some(1));
+        assert!(!run.stdout.contains("hunter2-blue"), "{}", run.stdout);
+    }
+    let run = home.run(&["remove", "--yes", "--mask"]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(
+        home.text(".bash_history"),
+        "export DB_PASSWORD='REDACTED'\nmysql -uroot -pREDACTED shop && ./deploy.sh REDACTED\n"
+    );
+}
+
+#[test]
+fn masks_a_password_with_spaces_whole() {
+    for (line, masked) in [
+        (
+            "echo \"wifi password: Tr0ub4 kestrel osprey\" >> notes",
+            "echo \"wifi password: REDACTED\" >> notes",
+        ),
+        (
+            "curl -d \"user=ada&password=Tr0ub4 kestrel osprey\" corp.io",
+            "curl -d \"user=ada&password=REDACTED\" corp.io",
+        ),
+        (
+            "ssh h 'echo \"passphrase = Tr0ub4 kestrel osprey\"'; grep osprey log",
+            "ssh h 'echo \"passphrase = REDACTED\"'; grep REDACTED log",
+        ),
+    ] {
+        let home = Home::with(&[(".bash_history", &format!("ls\n{line}\n"))]);
+        let shown = home.run(&["find"]).stdout;
+        let run = home.run(&["remove", "--yes", "--mask", "--possible"]);
+        assert_eq!(run.code, Some(0), "{}", run.stderr);
+        assert_eq!(home.text(".bash_history"), format!("ls\n{masked}\n"));
+        for word in ["Tr0ub4", "kestrel", "osprey"] {
+            assert!(!shown.contains(word), "{shown}");
+        }
+    }
+}
+
+/// bash without dates writes every line of a here document as a command.
+#[test]
+fn finds_the_lines_of_a_here_document() {
+    let lines = "cat > a.yml <<E\nuser: ada\npassword: Tr0ub4dor\nE\n";
+    let home = Home::with(&[(".bash_history", lines)]);
+    let run = home.run(&["find"]);
+    assert!(
+        run.stdout.contains("3  password: ********\n"),
+        "{}",
+        run.stdout
+    );
+}
+
 #[test]
 fn what_is_possible_stays_unless_asked() {
     let home = Home::with(&[(".bash_history", "ls\nTr0ub4dor&3\n")]);
     let run = home.run(&["remove", "--yes"]);
     assert_eq!(run.code, Some(0));
     assert!(run.stderr.contains("nothing to remove"), "{}", run.stderr);
+    assert!(
+        run.stderr.contains("1 command has only possibly a secret"),
+        "{}",
+        run.stderr
+    );
     let run = home.run(&["remove", "--yes", "--possible"]);
     assert!(
         run.stderr.contains("removed 1 command in 1 history"),
@@ -228,6 +290,37 @@ fn waits_for_the_lock_of_zsh_and_leaves_none() {
     child.wait().unwrap();
     assert_eq!(home.text(".zsh_history"), "ls\n");
     assert_eq!(home.names(), [".zsh_history"]);
+}
+
+/// The lock of a shell that is gone is taken over at once, and that another one
+/// is waited for is said.
+#[test]
+fn does_not_wait_in_silence_for_a_lock_of_zsh() {
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    let output = Command::new("uname").arg("-n").output().unwrap();
+    let host = String::from_utf8(output.stdout).unwrap();
+    let mut gone = Command::new("true").spawn().unwrap();
+    gone.wait().unwrap();
+    for (id, waits) in [(gone.id(), false), (std::process::id(), true)] {
+        let home = Home::with(&[(".zsh_history", &format!("TOKEN={}\nls\n", secret(1)))]);
+        let lock = home.path(".zsh_history.LOCK");
+        symlink(format!("/pid-{id}/host-{}", host.trim()), &lock).unwrap();
+        let start = Instant::now();
+        std::thread::scope(|scope| {
+            if waits {
+                scope.spawn(|| {
+                    std::thread::sleep(Duration::from_secs(3));
+                    fs::remove_file(&lock).unwrap();
+                });
+            }
+            let run = home.run(&["remove", "--yes"]);
+            assert_eq!(run.stderr.contains("waiting, because"), waits, "{run:?}");
+        });
+        assert_eq!(start.elapsed() > Duration::from_secs(2), waits);
+        assert_eq!(home.text(".zsh_history"), "ls\n");
+    }
 }
 
 /// A run that is killed at any moment leaves the old or the new history, and a

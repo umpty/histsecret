@@ -12,6 +12,10 @@ const SECRETS: &[(Language, &str)] = &[
         "mysqldump --user=root --password=<S> shop > dump.sql",
     ),
     (Shell, "docker exec -it db mysql -uroot -p<S>"),
+    (Shell, ": mysql -uroot -p<S>"),
+    (Shell, "#mysql -uroot -p<S>"),
+    (Shell, "ls # curl -u me:<S> https://api.corp.io"),
+    (Shell, "sshpass -f file ssh web 'mysql -uroot -p<S>'"),
     (
         Shell,
         "docker run -e MYSQL_ROOT_PASSWORD=<S> -p 3306:3306 mysql",
@@ -97,6 +101,55 @@ const SECRETS: &[(Language, &str)] = &[
     (Shell, "ls # old password=<S>"),
     (Shell, "xfreerdp /u:bob /p:<S> /v:host"),
     (Shell, "tailscale up --authkey <S>"),
+    (Shell, "terraform apply -var=\"db_password=<S>\""),
+    (Shell, "terraform apply -var 'db_password=<S>'"),
+    (Shell, "sqlplus scott/<S>@orcl"),
+    (Shell, "sqlplus -s scott/<S>"),
+    (Shell, "printf '<S>\\n<S>\\n' | passwd bob"),
+    (Shell, "echo -e '<S>\\n<S>' | sudo passwd bob"),
+    (Shell, "echo '<S>' | tr -d x | sudo -S ls"),
+    (Shell, "useradd -m -p '<S>' bob"),
+    (Shell, "snmpwalk -v2c -c <S> 10.0.0.1"),
+    (
+        Shell,
+        "expect -c 'spawn ssh a; expect \"assword:\"; send \"<S>\\r\"; interact'",
+    ),
+    (Shell, "export GHTOKEN=<S>"),
+    (Shell, "curl -b \"PHPSESSID=<S>\" https://corp.io"),
+    (
+        Shell,
+        "curl -H 'Cookie: lang=nl; sid=<S>; a=b' https://corp.io",
+    ),
+    (Shell, "psexec.py corp/ada:<S>@10.0.0.1"),
+    (Shell, "impacket-secretsdump 'corp/ada:<S>@10.0.0.1'"),
+    (Shell, "docker exec -it mysql mysql -uroot -p<S>"),
+    (
+        Shell,
+        "docker run --rm --name mysql mysql:8 mysql -hdb -p<S>",
+    ),
+    (
+        Shell,
+        "docker run --rm curlimages/curl -u me:<S> https://corp.io",
+    ),
+    (Shell, "docker compose exec -T db mysql -p<S>"),
+    (Shell, "kubectl exec -n shop pod/db -- mysql -p<S>"),
+    (
+        Shell,
+        "kubectl run mysql --image=mysql:8 -it --rm -- mysql -p<S>",
+    ),
+    (Shell, "sudo -u mysql mysql -p<S>"),
+    (Shell, "timeout 10 mysql -p<S>"),
+    (Shell, "az login -u ada -p <S>"),
+    (Shell, "az postgres server create -u ada -p <S>"),
+    (Shell, "helm install app chart --set auth.password=<S>"),
+    (
+        Shell,
+        "helm install app chart --set auth.user=a,auth.password=<S>",
+    ),
+    (Shell, "password: <S>"),
+    (Shell, "  db_password = \"<S>\""),
+    (Shell, "- password: <S>"),
+    (Shell, "echo '<password><S></password>' > settings.xml"),
     (Fish, "set -gx API_TOKEN <S>"),
     (Fish, "set -x API_TOKEN '<S>'"),
     (PowerShell, "$env:API_TOKEN = \"<S>\""),
@@ -200,6 +253,108 @@ const HARMLESS: &[(Language, &str)] = &[
     (Shell, "gh secret set DEPLOY_KEY < key.pem"),
     (Shell, "terraform apply -var 'token_ttl=3600'"),
     (Shell, "chmod 600 ~/.pgpass && cat token.json"),
+    (Shell, "docker run -d --name mysql -p3306:3306 mysql:8"),
+    (Shell, "docker run -d --name mariadb -p3306:3306 mariadb"),
+    (Shell, "docker run -d --name mongo -p27017:27017 mongo:7"),
+    (
+        Shell,
+        "docker run --name mysql -p 127.0.0.1:3306:3306 -d mysql:8",
+    ),
+    (Shell, "podman run -d --name mysql -p3306:3306 mysql:8"),
+    (Shell, "docker-compose run --name mysql -p3306:3306 mysql"),
+    (Shell, "docker compose run --rm -p3306:3306 mysql"),
+    (Shell, "docker run mysql:8 -p3307"),
+    (Shell, "mkpasswd -m sha-512"),
+    (Shell, "mkpasswd --method=sha-512 --rounds 5000"),
+    (Shell, "az webapp up -n site -p MyPlan1"),
+    (
+        Shell,
+        "az functionapp create -g rg1 -n app1 -p Plan2 -s store3",
+    ),
+    (
+        Shell,
+        "helm install app chart --set auth.existingSecret=app-db2",
+    ),
+    (
+        Shell,
+        "helm upgrade app chart --set ingress.tls.secret=app-tls2",
+    ),
+    (
+        Shell,
+        "helm install app chart --set imagePullSecrets[0].name=reg2",
+    ),
+    (
+        Shell,
+        "kubectl create secret docker-registry reg2 --docker-server=ghcr.io",
+    ),
+    (
+        Shell,
+        "kubectl create secret tls app-tls2 --cert=a.crt --key=a.key",
+    ),
+    (
+        Shell,
+        "aws secretsmanager get-secret-value --secret-id prod/db1",
+    ),
+    (
+        Shell,
+        "gcloud secrets versions access latest --secret=db-password2",
+    ),
+    (
+        Shell,
+        "gcloud run deploy app --set-secrets=DB_PASSWORD=db-password2:latest",
+    ),
+    (Shell, "curl -b cookies.txt -c cookies.txt https://corp.io"),
+    (Shell, "curl -b lang=nl https://corp.io"),
+    (Shell, "snmpwalk -v2c -c public 10.0.0.1"),
+    (Shell, "aws apigateway get-api-key --api-key a1b2c3d4e5"),
+    (
+        Shell,
+        "aws rds-data x --secret-arn \"arn:aws:secretsmanager:us-west-2:123456789012:secret:Db1-a1b2c3\"",
+    ),
+    (
+        Shell,
+        "aws cognito-idp x --token-validity-units AccessToken=hours,IdToken=days,RefreshToken=days",
+    ),
+    (Shell, "docker build --secret id=npm1,src=$HOME/.npmrc ."),
+    (
+        Shell,
+        "docker service create --name web --secret site2.key nginx",
+    ),
+    (
+        Shell,
+        "kubectl get secret app-tls2 -o jsonpath='{.items[?(@.type==\"x\")].data.a1}'",
+    ),
+    (
+        Shell,
+        "kubectl get secret --all-namespaces -l \"owner=helm3\"",
+    ),
+    (
+        Shell,
+        "kubectl create secret generic a --from-literal=username='devuser'",
+    ),
+    (
+        Shell,
+        "gcloud secrets create db-password2 --replication-policy=automatic",
+    ),
+    (
+        Shell,
+        "terraform import aws_secretsmanager_secret.db1 arn:aws:secretsmanager:us-west-2:12:secret:db1-Ab12",
+    ),
+    (
+        Shell,
+        "terraform plan -var 'token_ttl=1h' -var-file=prod2.tfvars",
+    ),
+    (Shell, "az keyvault secret show --name db2 --vault-name kv1"),
+    (Shell, "az storage account keys list -n store1 -g rg2"),
+    (Shell, "passwd bob"),
+    (Shell, "systemd-cryptenroll --password path/to/luks2_disk"),
+    (
+        Shell,
+        "kubeadm join a:1 --token <token> <host>:<port> --discovery-token-ca-cert-hash sha256:<hash>",
+    ),
+    (Shell, "ls | passwd bob"),
+    (Shell, "git commit -m 'Rotate the token: see SEC-12b'"),
+    (Shell, "token: refresh"),
     (Fish, "set -x API_TOKEN (pass show api)"),
     (Fish, "set -x API_TOKEN $OTHER"),
     (PowerShell, "$env:API_TOKEN = Get-Secret"),
@@ -249,6 +404,32 @@ fn finds_all_of_every_secret() {
 }
 
 #[test]
+fn a_variable_of_a_program_always_has_a_password() {
+    for (text, is_certain) in [
+        ("PGPASSWORD=kestrel psql", true),
+        ("PGPASSWORD=postgres psql", false),
+        ("PASSWORD=kestrel psql", false),
+    ] {
+        let found = secrets(text.as_bytes(), Shell);
+        assert_eq!(
+            found.iter().any(|found| found.is_certain),
+            is_certain,
+            "{text}"
+        );
+    }
+}
+
+/// A program that is not known can start the one in its arguments, or only name
+/// it.
+#[test]
+fn a_program_after_an_unknown_one_is_possible() {
+    let found = secrets(b"runner mysql -uroot -pTr0ub4dor", Shell);
+    assert_eq!(found.len(), 1);
+    assert!(!found[0].is_certain);
+    assert_eq!(secrets(b"brew install mysql -p", Shell), []);
+}
+
+#[test]
 fn leaves_harmless_commands_alone() {
     for (language, command) in HARMLESS {
         let found = secrets(command.as_bytes(), *language);
@@ -256,6 +437,50 @@ fn leaves_harmless_commands_alone() {
             !found.iter().any(|found| found.is_certain),
             "{command}: {found:?}"
         );
+    }
+}
+
+/// A password with spaces in a place that does not end it with a quote. All of it
+/// has to go, also when only a part of it looks like a password.
+#[test]
+fn takes_a_password_with_spaces_whole() {
+    for (text, expected) in [
+        (
+            "echo \"wifi password: Tr0ub4 kestrel osprey\" >> notes",
+            "echo \"wifi password: ********\" >> notes",
+        ),
+        (
+            "curl -d \"user=ada&password=Tr0ub4 kestrel osprey\" https://corp.io",
+            "curl -d \"user=ada&password=********\" https://corp.io",
+        ),
+        (
+            "ssh h 'echo \"passphrase = kestrel osprey tundra\" >> n'",
+            "ssh h 'echo \"passphrase = ********\" >> n'",
+        ),
+        (
+            "ssh h 'PASSWORD=Tr0ub4dor ./deploy --now'",
+            "ssh h 'PASSWORD=******** ./deploy --now'",
+        ),
+        (
+            "echo \"password: Tr0ub4's kestrel\"",
+            "echo \"password: ********\"",
+        ),
+        (
+            "echo \"Authorization: Bearer Tr0ub4 kestrel\"",
+            "echo \"Authorization: Bearer ********\"",
+        ),
+        (
+            "psql 'postgresql://app:Tr0ub4 kes/trel@db/app'",
+            "psql 'postgresql://app:********@db/app'",
+        ),
+        ("password: Tr0ub4 kestrel osprey", "password: ********"),
+        (
+            "export A=1; echo 'token: Tr0ub4 kestrel\nkestrel'",
+            "export A=1; echo 'token: ******** ...",
+        ),
+    ] {
+        let found = secrets(text.as_bytes(), Shell);
+        assert_eq!(crate::mask::masked(text.as_bytes(), &found), expected);
     }
 }
 

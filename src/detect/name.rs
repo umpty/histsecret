@@ -129,6 +129,25 @@ const ABOUT: [&str; 65] = [
     "version",
 ];
 
+/// Words that say that the value is the name of something that exists.
+const ABOUT_ANOTHER: [&str; 5] = ["existing", "manage", "managed", "pull", "ref"];
+
+/// Whether the name is that of a password, and not of a token or a key.
+pub(super) fn is_password(name: &[u8]) -> bool {
+    let words = [
+        "pass",
+        "passcode",
+        "passphrase",
+        "passwd",
+        "password",
+        "passwort",
+        "pwd",
+    ];
+    parts(name)
+        .last()
+        .is_some_and(|last| words.contains(&last.as_str()))
+}
+
 pub(super) fn hint(name: &[u8]) -> Option<Hint> {
     // The directory of the shell. `Pwd` is a password in the settings of a
     // connection.
@@ -142,6 +161,12 @@ pub(super) fn hint(name: &[u8]) -> Option<Hint> {
     if is_key {
         return Some(Hint::Clear);
     }
+    if parts
+        .iter()
+        .any(|part| ABOUT_ANOTHER.contains(&part.as_str()))
+    {
+        return None;
+    }
     if ABOUT.contains(&last) && last != "key" {
         return None;
     }
@@ -149,10 +174,32 @@ pub(super) fn hint(name: &[u8]) -> Option<Hint> {
     if last != "key" && holds(&CLEAR) {
         return Some(Hint::Clear);
     }
-    let is_joined = |ending: &str| last.len() > ending.len() && last.ends_with(ending);
-    if ["password", "passwd", "secret", "apikey"]
-        .into_iter()
-        .any(is_joined)
+    let is_word = [
+        "bypass",
+        "compass",
+        "encompass",
+        "oldpwd",
+        "overpass",
+        "surpass",
+        "trespass",
+    ]
+    .contains(&last);
+    let is_joined = |ending: &str| last.len() > ending.len() && last.ends_with(ending) && !is_word;
+    if [
+        "accesskey",
+        "apikey",
+        "authkey",
+        "pass",
+        "passphrase",
+        "passwd",
+        "password",
+        "pwd",
+        "secret",
+        "secretkey",
+        "token",
+    ]
+    .into_iter()
+    .any(is_joined)
     {
         return Some(Hint::Clear);
     }
@@ -192,6 +239,8 @@ mod tests {
     fn reads_the_words_of_a_name() {
         for name in [
             "PASSWORD",
+            "GHTOKEN",
+            "SMTPPASS",
             "Pwd",
             "DB_PASSWORD",
             "dbPassword",
@@ -219,6 +268,10 @@ mod tests {
             "PASSWORD_FILE",
             "token_type",
             "max_tokens",
+            "existingSecret",
+            "imagePullSecret",
+            "OLDPWD",
+            "compass",
             "passwordHash",
             "secretName",
             "bypass",

@@ -1,10 +1,12 @@
-//! What another user may and may not do. Needs to be started by root.
+//! What only the system shows: other users, which needs root, and the order of
+//! the calls, which needs strace.
 
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
 use std::os::unix::process::CommandExt;
 
 use crate::common::{Home, secret};
+use crate::has;
 
 const SOMEBODY: u32 = 1234;
 
@@ -34,4 +36,44 @@ fn a_history_keeps_its_owner_and_others_cannot_replace_it() {
         (details.uid(), details.gid(), details.mode() & 0o777),
         (SOMEBODY, SOMEBODY, 0o666)
     );
+}
+
+/// After a power cut the history is the old one or the new one, and never empty.
+#[test]
+fn the_new_file_is_on_the_disk_before_it_has_the_name() {
+    if !has("strace") {
+        return;
+    }
+    let home = Home::with(&[(".bash_history", &format!("ls\nTOKEN={}\n", secret(1)))]);
+    let calls = home.path("calls");
+    let mut command = home.around("strace");
+    command
+        .args([
+            "-f",
+            "-y",
+            "-e",
+            "trace=/^(fsync|fdatasync|rename.*)$",
+            "-o",
+        ])
+        .arg(&calls)
+        .args([env!("CARGO_BIN_EXE_histsecret"), "remove", "--yes"]);
+    let output = command.output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let calls = home.text("calls");
+    let at = |wanted: &str| {
+        let is_wanted = |line: &str| wanted.split(' ').all(|part| line.contains(part));
+        calls
+            .lines()
+            .position(is_wanted)
+            .unwrap_or_else(|| panic!("no {wanted} in {calls}"))
+    };
+    let directory = format!(
+        "fsync( {}>",
+        home.path("").display().to_string().trim_end_matches('/')
+    );
+    assert!(
+        at("fsync( .histsecret-new>") < at("rename .histsecret-new\""),
+        "{calls}"
+    );
+    assert!(at("rename .histsecret-new\"") < at(&directory), "{calls}");
 }

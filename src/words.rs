@@ -42,7 +42,8 @@ pub struct Command {
     pub words: Vec<Word>,
     /// The word after `<<<`.
     pub input: Option<Word>,
-    /// Whether the output goes to the next command.
+    /// Whether the output goes to the command below, alone or as a part of
+    /// `(a; b)` or `{ a; b; }`.
     pub is_piped: bool,
 }
 
@@ -69,6 +70,8 @@ pub fn split(text: &[u8], language: Language) -> Line {
         line: Line::default(),
         command: Command::default(),
         documents: Vec::new(),
+        groups: Vec::new(),
+        closed: None,
     };
     reader.read();
     reader.line
@@ -82,6 +85,10 @@ struct Reader<'a> {
     command: Command,
     /// The words that end the here documents below this line.
     documents: Vec<Vec<u8>>,
+    /// The number of the first command in every group that is open.
+    groups: Vec<usize>,
+    /// The first command of a group that was closed just now.
+    closed: Option<usize>,
 }
 
 impl Reader<'_> {
@@ -95,6 +102,7 @@ impl Reader<'_> {
                 b' ' | b'\t' | b'\r' => self.at += 1,
                 b'\n' => {
                     self.at += 1;
+                    self.closed = None;
                     self.finish(false);
                     self.skip_documents();
                 }
@@ -102,9 +110,26 @@ impl Reader<'_> {
                     self.at += 1;
                     let is_or = self.peek(0) == Some(b'|');
                     self.at += usize::from(is_or || self.peek(0) == Some(b'&'));
+                    let group = self.closed.take();
                     self.finish(!is_or);
+                    if let Some(first) = group.filter(|_| !is_or) {
+                        let commands = &mut self.line.commands;
+                        let last = commands.len();
+                        commands[first.min(last)..]
+                            .iter_mut()
+                            .for_each(|part| part.is_piped = true);
+                    }
                 }
-                b';' | b'&' | b'(' | b')' => {
+                b'(' | b')' => {
+                    self.at += 1;
+                    self.finish(false);
+                    if byte == b'(' {
+                        self.groups.push(self.line.commands.len());
+                    } else {
+                        self.closed = self.groups.pop();
+                    }
+                }
+                b';' | b'&' => {
                     self.at += 1;
                     self.finish(false);
                 }
@@ -119,7 +144,14 @@ impl Reader<'_> {
                 }
                 _ => {
                     let word = self.word();
-                    self.command.words.push(word);
+                    self.closed = None;
+                    match word.bytes.as_slice() {
+                        b"{" if self.command.words.is_empty() => {
+                            self.groups.push(self.line.commands.len());
+                        }
+                        b"}" if self.command.words.is_empty() => self.closed = self.groups.pop(),
+                        _ => self.command.words.push(word),
+                    }
                 }
             }
         }

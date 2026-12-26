@@ -26,17 +26,19 @@ failed=
 only=${1:-}
 wants() { [ -z "$only" ] || [[ $1 == *"$only"* ]]; }
 
-wants ubuntu:22.04 && run ubuntu:22.04 "bash zsh fish python3 sqlite3 redis-cli node less" \
-  "($apt $utilities bash zsh fish python3 sqlite3 redis-server nodejs less) $quiet; redis-server --daemonize yes $quiet" --env REDIS_SERVER=yes
-wants debian:12 && run debian:12 "bash zsh fish python3 sqlite3 redis-cli node less" \
-  "($apt $utilities bash zsh fish python3 sqlite3 redis-server nodejs less) $quiet; redis-server --daemonize yes $quiet" --env REDIS_SERVER=yes
+wants ubuntu:22.04 && run ubuntu:22.04 "bash zsh fish python3 sqlite3 redis-cli node less strace" \
+  "($apt $utilities strace bash zsh fish python3 sqlite3 redis-server nodejs less) $quiet; redis-server --daemonize yes $quiet" --env REDIS_SERVER=yes
+wants debian:12 && run debian:12 "bash zsh fish python3 sqlite3 redis-cli node less strace" \
+  "($apt $utilities strace bash zsh fish python3 sqlite3 redis-server nodejs less) $quiet; redis-server --daemonize yes $quiet" --env REDIS_SERVER=yes
 wants alpine:edge && run alpine:edge "bash zsh fish python3 sqlite3 valkey-cli node less" \
   "apk add -q bash zsh fish python3 sqlite valkey valkey-cli nodejs less util-linux-misc coreutils; valkey-server --daemonize yes $quiet" --env VALKEY_SERVER=yes
 wants almalinux:8 && run almalinux:8 "bash zsh python3 sqlite3 less" \
   "dnf install -y -q zsh python3 sqlite less util-linux $quiet"
 wants fedora && run fedora:latest "bash zsh fish python3 sqlite3 node less" \
   "dnf install -y -q zsh fish python3 sqlite nodejs less util-linux-script $quiet || dnf install -y -q zsh fish python3 sqlite nodejs less util-linux $quiet"
-wants bash && run bash:3.2 bash "apk add -q util-linux-misc coreutils"
+for version in 3.2 4.4 5.0 5.3; do
+  wants bash && run "bash:$version" bash "apk add -q util-linux coreutils"
+done
 wants python && run python:3.14-slim python3 "command -v script"
 wants postgres && run postgres:14 psql "$postgres" --env PSQL_SERVER=yes
 wants postgres && run postgres:17-alpine psql "apk add -q util-linux-misc coreutils; $postgres" --env PSQL_SERVER=yes

@@ -20,7 +20,7 @@ struct Guarded {
     marker: fn(usize) -> String,
 }
 
-const GUARDED: [Guarded; 6] = [
+const GUARDED: [Guarded; 7] = [
     Guarded {
         name: "bash",
         open: "bash -i",
@@ -49,8 +49,16 @@ const GUARDED: [Guarded; 6] = [
         name: "zsh",
         open: "zsh -d -i",
         settings: ".zshrc",
-        content: "PATH=<P>:$PATH\nHISTFILE=~/.zsh_history HISTSIZE=100 SAVEHIST=100\nsetopt share_history ksh_arrays sh_word_split\neval \"$(histsecret guard zsh)\"\n",
+        content: "PATH=<P>:$PATH\nHISTFILE=~/.zsh_history HISTSIZE=100 SAVEHIST=100\nsetopt share_history ksh_arrays sh_word_split\nalias print=false\neval \"$(histsecret guard zsh)\"\n",
         history: ".zsh_history",
+        marker: shell_marker,
+    },
+    Guarded {
+        name: "fish",
+        open: "fish",
+        settings: ".config/fish/config.fish",
+        content: "set PATH <P> $PATH\nhistsecret guard fish | source\n",
+        history: ".local/share/fish/fish_history",
         marker: shell_marker,
     },
     Guarded {
@@ -82,59 +90,192 @@ fn a_guarded_shell_does_not_save_a_secret() {
         if is_left_out || !has(shell.name) {
             continue;
         }
-        let directory = crate::terminal::directory_of(env!("CARGO_BIN_EXE_histsecret"));
-        let home = Home::with(&[
-            (shell.settings, &shell.content.replace("<P>", &directory)),
-            (
-                shell.history,
-                if shell.name == "fish" {
-                    ""
-                } else {
-                    "echo old\n"
-                },
-            ),
-        ]);
-        let secret = secret(3);
-        let mut terminal = Terminal::open(&home, shell.open, shell.marker);
-        terminal.enter("echo first");
-        terminal.enter(&format!("echo --password={secret}"));
-        assert!(
-            terminal.shown().contains("secret in this command"),
-            "{}",
-            terminal.shown()
-        );
-        terminal.enter("echo \"two\nlines\"");
-        terminal.enter("echo last");
-        if shell.name != "pwsh" {
-            terminal.send("false");
-            terminal.enter(if shell.name == "fish" {
-                "echo code-$status"
-            } else {
-                "echo code-$?"
-            });
-            assert!(terminal.shown().contains("code-1"), "{}", terminal.shown());
+        for again in [0, 2] {
+            is_guarded(shell, again);
         }
-        terminal.close("exit");
-        let saved = home.text(shell.history);
+    }
+}
+
+/// Reads the settings some more times, as people do after they changed them.
+fn is_guarded(shell: &Guarded, again: usize) {
+    let home = Home::with(&[
+        (shell.settings, &with_program(shell.content)),
+        (
+            shell.history,
+            if shell.name == "fish" {
+                ""
+            } else {
+                "echo old\n"
+            },
+        ),
+    ]);
+    let secret = secret(3);
+    let mut terminal = Terminal::open(&home, shell.open, shell.marker);
+    for _ in 0..again {
+        terminal.enter(&if shell.name == "pwsh" {
+            ". $PROFILE".to_owned()
+        } else {
+            format!("source ~/{}", shell.settings)
+        });
+    }
+    terminal.enter("echo first");
+    terminal.enter(&format!("echo --password={secret}"));
+    assert!(
+        terminal.shown().contains("secret in this command"),
+        "{}",
+        terminal.shown()
+    );
+    terminal.enter("echo \"two\nlines\"");
+    terminal.enter("echo last");
+    if shell.name != "pwsh" {
+        terminal.send("false");
+        terminal.enter(if shell.name == "fish" {
+            "echo code-$status"
+        } else {
+            "echo code-$?"
+        });
+        assert!(terminal.shown().contains("code-1"), "{}", terminal.shown());
+    }
+    terminal.close("exit");
+    let saved = home.text(shell.history);
+    assert!(
+        !saved.contains(&secret),
+        "{} {}: {saved}",
+        shell.name,
+        shell.content
+    );
+    for line in ["echo first", "echo last", "lines", "false", "code-"] {
+        let is_entered = shell.name != "pwsh" || !["false", "code-"].contains(&line);
         assert!(
-            !saved.contains(&secret),
+            saved.contains(line) || !is_entered,
             "{} {}: {saved}",
             shell.name,
             shell.content
         );
-        for line in ["echo first", "echo last", "lines"] {
-            assert!(
-                saved.contains(line),
-                "{} {}: {saved}",
-                shell.name,
-                shell.content
-            );
+    }
+    assert!(
+        shell.name == "fish" || saved.contains("echo old"),
+        "{saved}"
+    );
+    assert_eq!(home.run(&["find", "--quiet"]).code, Some(0));
+}
+
+fn with_program(settings: &str) -> String {
+    let directory = crate::terminal::directory_of(env!("CARGO_BIN_EXE_histsecret"));
+    settings.replace("<P>", &directory)
+}
+
+/// Settings of bash that save every command by themselves, before the guard
+/// sees it or after.
+const SAVING: [&str; 7] = [
+    "trap 'history -a' DEBUG\nGUARD",
+    "HISTTIMEFORMAT='%F '\ntrap 'history -a' DEBUG\nGUARD",
+    "GUARD\nPROMPT_COMMAND=\"history -a; ${PROMPT_COMMAND[0]}\"",
+    "PROMPT_COMMAND='history -a; history -c; history -r'\nGUARD",
+    "GUARD\nPROMPT_COMMAND=\"history -a; history -c; history -r; ${PROMPT_COMMAND[0]}\"",
+    "GUARD\nPROMPT_COMMAND=\"${PROMPT_COMMAND[0]}; history -a; history -c; history -r\"",
+    "HISTCONTROL=ignoreboth:erasedups\nGUARD",
+];
+
+#[test]
+fn a_guarded_bash_loses_no_other_command() {
+    if !has("bash") {
+        return;
+    }
+    for settings in SAVING {
+        for paste in [["", ""], ["\x1b[200~", "\x1b[201~"]] {
+            if !paste[0].is_empty() && !is_bash_from_5_1() {
+                continue;
+            }
+            let settings = settings.replace("GUARD", "eval \"$(histsecret guard bash)\"");
+            let settings = with_program(&format!("PATH=<P>:$PATH\n{settings}\n"));
+            let old = "echo old\necho \"two\nlines\"\necho old\n";
+            let home = Home::with(&[(".bashrc", &settings), (".bash_history", old)]);
+            let secret = secret(4);
+            let mut terminal = Terminal::open(&home, "bash -i", shell_marker);
+            terminal.enter("echo one");
+            let lines = ["echo two", &format!("mysql -p{secret}"), "echo three"];
+            terminal.enter(&format!("{}{}{}", paste[0], lines.join("\n"), paste[1]));
+            terminal.enter("echo four");
+            terminal.enter(&format!("mysql -p{secret}"));
+            terminal.enter("echo five");
+            terminal.enter("echo six");
+            terminal.close("exit");
+            let saved = home.text(".bash_history");
+            assert!(!saved.contains(&secret), "{settings} {saved}");
+            for word in ["old", "one", "two", "three", "four", "five", "six"] {
+                let line = format!("echo {word}\n");
+                assert!(saved.contains(&line), "{settings} {line} {saved}");
+            }
         }
-        assert!(
-            shell.name == "fish" || saved.contains("echo old"),
-            "{saved}"
-        );
-        assert_eq!(home.run(&["find", "--quiet"]).code, Some(0));
+    }
+}
+
+#[test]
+fn a_guarded_bash_without_a_file_forgets_a_secret() {
+    if !has("bash") {
+        return;
+    }
+    let settings =
+        "PATH=<P>:$PATH\nunset HISTFILE\nIFS=:\nset -u\neval \"$(histsecret guard bash)\"\n";
+    let home = Home::with(&[(".bashrc", &with_program(settings))]);
+    let secret = secret(6);
+    let mut terminal = Terminal::open(&home, "bash -i", shell_marker);
+    terminal.enter(&format!("echo --password={secret}"));
+    let before = terminal.shown().len();
+    terminal.enter("history");
+    let shown = terminal.shown();
+    assert!(shown.contains("secret in this command"), "{shown}");
+    assert!(
+        !shown.contains("error") && !shown[before..].contains(&secret),
+        "{shown}"
+    );
+    terminal.close("exit");
+}
+
+fn is_bash_from_5_1() -> bool {
+    let is_new = "echo $((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] > 500))";
+    crate::output(Command::new("bash").args(["-c", is_new])).trim() == "1"
+}
+
+/// The older ones run all of `PROMPT_COMMAND` as one text.
+#[test]
+fn a_guarded_bash_keeps_the_results_of_a_pipe() {
+    if !has("bash") || !is_bash_from_5_1() {
+        return;
+    }
+    let settings = "PATH=<P>:$PATH\nPROMPT_COMMAND='echo \"was-$?-${PIPESTATUS[*]}\"'\neval \"$(histsecret guard bash)\"\n";
+    let home = Home::with(&[(".bashrc", &with_program(settings))]);
+    let mut terminal = Terminal::open(&home, "bash -i", shell_marker);
+    terminal.enter("false | true | (exit 7)");
+    assert!(
+        terminal.shown().contains("was-7-1 0 7"),
+        "{}",
+        terminal.shown()
+    );
+    terminal.close("exit");
+}
+
+#[test]
+fn a_guarded_zsh_saves_no_secret_when_it_writes_the_whole_file() {
+    if !has("zsh") {
+        return;
+    }
+    for (settings, last) in [("unsetopt append_history", "echo last"), ("", "fc -W")] {
+        let settings = with_program(&format!(
+            "PATH=<P>:$PATH\nHISTFILE=~/.zsh_history HISTSIZE=100 SAVEHIST=100\n{settings}\neval \"$(histsecret guard zsh)\"\n"
+        ));
+        let home = Home::with(&[(".zshrc", &settings), (".zsh_history", "echo old\n")]);
+        let secret = secret(5);
+        let mut terminal = Terminal::open(&home, "zsh -d -i", shell_marker);
+        terminal.enter("echo first");
+        terminal.send(&format!("echo two\nmysql -p{secret}\n{last}"));
+        terminal.close("exit");
+        let saved = home.text(".zsh_history");
+        assert!(!saved.contains(&secret), "{settings} {saved}");
+        for line in ["echo old", "echo first", "echo two", last] {
+            assert!(saved.contains(line), "{settings} {line} {saved}");
+        }
     }
 }
 

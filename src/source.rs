@@ -5,13 +5,11 @@ use std::ffi::OsString;
 use std::fs;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
-
-use regex::bytes::{Captures, Regex, RegexBuilder};
 
 use crate::problem::{Note, Problem};
 use crate::program::Program;
 use crate::save;
+use crate::settings::Settings;
 
 type Variables = Box<dyn Fn(&str) -> Option<OsString>>;
 
@@ -46,20 +44,28 @@ pub struct Sources {
     pub notes: Vec<Note>,
 }
 
-/// Files in the home directory that shells read before the first command, and
-/// that can name another history.
-const SETTINGS: [(&str, Program); 10] = [
-    (".zshenv", Program::Zsh),
-    (".zprofile", Program::Zsh),
-    (".zshrc", Program::Zsh),
-    (".zlogin", Program::Zsh),
-    (".config/zsh/.zshrc", Program::Zsh),
-    (".config/zsh/.zshenv", Program::Zsh),
-    (".bashrc", Program::Bash),
-    (".bash_profile", Program::Bash),
-    (".bash_login", Program::Bash),
-    (".profile", Program::Bash),
+/// What shells read before the first command. A name that does not start with /
+/// is in the home directory, and for zsh in `ZDOTDIR`.
+const BASH: [&str; 7] = [
+    "/etc/profile",
+    ".bash_profile",
+    ".bash_login",
+    ".profile",
+    "/etc/bash.bashrc",
+    "/etc/bashrc",
+    ".bashrc",
 ];
+/// The first can say where the others are.
+const ZSH_FIRST: [&str; 3] = ["/etc/zshenv", "/etc/zsh/zshenv", ".zshenv"];
+const ZSH_SYSTEM: [&str; 6] = [
+    "/etc/zprofile",
+    "/etc/zsh/zprofile",
+    "/etc/zshrc",
+    "/etc/zsh/zshrc",
+    "/etc/zlogin",
+    "/etc/zsh/zlogin",
+];
+const ZSH: [&str; 4] = [".zshenv", ".zprofile", ".zshrc", ".zlogin"];
 
 /// Files below the home directory. The first are what the programs use by
 /// themselves, the others what people and frameworks choose often.
@@ -111,24 +117,30 @@ const DIRECTORIES: [(&str, &str, Program); 5] = [
     ("XDG_CACHE_HOME", "zsh/history", Program::Zsh),
 ];
 
-const UNSUPPORTED: [(&str, &str); 14] = [
-    (".local/share/atuin/history.db", "atuin"),
-    (".config/nushell/history.sqlite3", "nushell"),
-    (".config/nushell/history.txt", "nushell"),
+/// Below the directory of a variable, or below the home directory.
+const UNSUPPORTED: [(&str, &str, &str); 14] = [
+    ("XDG_DATA_HOME", "atuin/history.db", "atuin"),
+    ("XDG_CONFIG_HOME", "nushell/history.sqlite3", "nushell"),
+    ("XDG_CONFIG_HOME", "nushell/history.txt", "nushell"),
     (
+        "",
         "Library/Application Support/nushell/history.sqlite3",
         "nushell",
     ),
-    ("Library/Application Support/nushell/history.txt", "nushell"),
-    (".sh_history", "ksh"),
-    (".history", "tcsh"),
-    (".ipython/profile_default/history.sqlite", "ipython"),
-    (".local/share/xonsh/history_json", "xonsh"),
-    (".mongodb/mongosh/mongosh_repl_history", "mongosh"),
-    (".mysqlsh/history.sql", "mysqlsh"),
-    (".duckdb_history", "duckdb"),
-    (".irb_history", "irb"),
-    (".config/pgcli/history", "pgcli"),
+    (
+        "",
+        "Library/Application Support/nushell/history.txt",
+        "nushell",
+    ),
+    ("", ".sh_history", "ksh"),
+    ("", ".history", "tcsh"),
+    ("", ".ipython/profile_default/history.sqlite", "ipython"),
+    ("XDG_DATA_HOME", "xonsh/history_json", "xonsh"),
+    ("", ".mongodb/mongosh/mongosh_repl_history", "mongosh"),
+    ("", ".mysqlsh/history.sql", "mysqlsh"),
+    ("", ".duckdb_history", "duckdb"),
+    ("", ".irb_history", "irb"),
+    ("XDG_CONFIG_HOME", "pgcli/history", "pgcli"),
 ];
 
 impl Environment {
@@ -149,10 +161,6 @@ impl Environment {
             None => PathBuf::from(value),
         })
     }
-
-    fn directory(&self, name: &str, usual: &str) -> PathBuf {
-        self.path(name).unwrap_or_else(|| self.home.join(usual))
-    }
 }
 
 /// Every history that is there, also copies next to one, such as
@@ -164,27 +172,62 @@ pub fn sources(environment: &Environment) -> Sources {
         let program = guess(&path, &beginning(&path)).unwrap_or(Program::Bash);
         wanted.push(Source::new(program, path));
     }
-    settings(environment, &mut wanted, &mut notes);
+    let shells = settings(environment);
+    for (program, settings) in &shells {
+        let histories = settings.histories.iter().cloned();
+        wanted.extend(histories.map(|path| Source::new(*program, path)));
+        let unresolved = settings.unresolved.iter().cloned();
+        notes.extend(unresolved.map(|(path, line)| Note::Unresolved { path, line }));
+    }
+    // A shell passes on what its settings set, and it is not always the shell
+    // that started this program.
+    let paths = |name: &str| {
+        let of_shells = shells.iter().flat_map(|(_, settings)| settings.paths(name));
+        let mut paths: Vec<PathBuf> = environment
+            .path(name)
+            .into_iter()
+            .chain(of_shells)
+            .collect();
+        paths.sort();
+        paths.dedup();
+        paths
+    };
+    let directories = |name: &str, usual: &str| {
+        let mut directories = paths(name);
+        directories.push(environment.home.join(usual));
+        directories
+    };
     for (name, program) in VARIABLES {
         wanted.extend(
-            environment
-                .path(name)
+            paths(name)
+                .into_iter()
                 .map(|path| Source::new(program, path)),
         );
     }
     for (variable, name, program) in DIRECTORIES {
-        wanted.extend(
-            environment
-                .path(variable)
-                .map(|path| Source::new(program, path.join(name))),
-        );
+        let directories = paths(variable).into_iter();
+        wanted.extend(directories.map(|path| Source::new(program, path.join(name))));
     }
     wanted.extend(
         USUAL
             .iter()
             .map(|(name, program)| Source::new(*program, environment.home.join(name))),
     );
-    folders(environment, &mut wanted);
+    for data in directories("XDG_DATA_HOME", ".local/share") {
+        folders(&of_data(&data), &mut wanted);
+    }
+    for zsh in directories("ZDOTDIR", "") {
+        wanted.push(Source::new(Program::Zsh, zsh.join(".zsh_history")));
+        wanted.push(Source::new(Program::Zsh, zsh.join(".zhistory")));
+        folders(
+            &of_sessions(zsh.join(".zsh_sessions"), Program::Zsh),
+            &mut wanted,
+        );
+    }
+    folders(
+        &of_sessions(environment.home.join(".bash_sessions"), Program::Bash),
+        &mut wanted,
+    );
 
     let mut found = Vec::new();
     let mut seen = BTreeSet::new();
@@ -202,44 +245,50 @@ pub fn sources(environment: &Environment) -> Sources {
     };
     let copies: Vec<Source> = wanted.iter().flat_map(copies).collect();
     wanted.into_iter().chain(copies).for_each(&mut add);
-    notes.extend(UNSUPPORTED.iter().filter_map(|(name, program)| {
-        let path = environment.home.join(name);
-        path.exists().then_some(Note::Unsupported { path, program })
-    }));
+    for (base, name, program) in UNSUPPORTED {
+        let bases = match base {
+            "XDG_DATA_HOME" => directories(base, ".local/share"),
+            "XDG_CONFIG_HOME" => directories(base, ".config"),
+            _ => vec![environment.home.clone()],
+        };
+        let there = bases
+            .into_iter()
+            .map(|base| base.join(name))
+            .filter(|path| path.exists());
+        notes.extend(there.map(|path| Note::Unsupported { path, program }));
+    }
     Sources { found, notes }
 }
 
-/// Histories of which there can be several in one directory.
-fn folders(environment: &Environment, wanted: &mut Vec<Source>) {
-    let data = environment.directory("XDG_DATA_HOME", ".local/share");
-    let zsh = environment.directory("ZDOTDIR", "");
-    wanted.push(Source::new(Program::Zsh, zsh.join(".zsh_history")));
-    wanted.push(Source::new(Program::Zsh, zsh.join(".zhistory")));
-    for (directory, ending, program) in [
+/// A directory with several histories, and how their names end.
+type Folder = (PathBuf, &'static str, Program);
+
+fn of_data(data: &Path) -> [Folder; 2] {
+    [
         (data.join("fish"), "_history", Program::Fish),
         (
             data.join("powershell/PSReadLine"),
             "_history.txt",
             Program::PowerShell,
         ),
-        (zsh.join(".zsh_sessions"), ".history", Program::Zsh),
-        (zsh.join(".zsh_sessions"), ".historynew", Program::Zsh),
-        (
-            environment.home.join(".bash_sessions"),
-            ".history",
-            Program::Bash,
-        ),
-        (
-            environment.home.join(".bash_sessions"),
-            ".historynew",
-            Program::Bash,
-        ),
-    ] {
+    ]
+}
+
+/// macOS keeps one for each window of the terminal.
+fn of_sessions(directory: PathBuf, program: Program) -> [Folder; 2] {
+    [
+        (directory.clone(), ".history", program),
+        (directory, ".historynew", program),
+    ]
+}
+
+fn folders(folders: &[Folder], wanted: &mut Vec<Source>) {
+    for (directory, ending, program) in folders {
         wanted.extend(
-            names(&directory)
+            names(directory)
                 .into_iter()
                 .filter(|name| name.as_bytes().ends_with(ending.as_bytes()))
-                .map(|name| Source::new(program, directory.join(name))),
+                .map(|name| Source::new(*program, directory.join(name))),
         );
     }
 }
@@ -302,96 +351,27 @@ fn copies(source: &Source) -> Vec<Source> {
         .collect()
 }
 
-/// `HISTFILE=...` in the settings of the shells, because that variable is
-/// seldom passed on to other programs.
-fn settings(environment: &Environment, wanted: &mut Vec<Source>, notes: &mut Vec<Note>) {
-    static FORM: OnceLock<Regex> = OnceLock::new();
-    let form = FORM.get_or_init(|| {
-        RegexBuilder::new(r#"^(?:[^#]*[\s;&])?HISTFILE=(?:"([^"]*)"|'([^']*)'|([^\s;&|#]*))"#)
-            .unicode(false)
-            .build()
-            .expect("the pattern is a constant that a test uses")
-    });
-    let directory = environment.path("ZDOTDIR");
-    let more = directory.iter().flat_map(|directory| {
-        [".zshenv", ".zshrc"].map(|name| (directory.join(name), Program::Zsh))
-    });
-    let usual = SETTINGS.map(|(name, program)| (environment.home.join(name), program));
-    for (path, program) in usual.into_iter().chain(more) {
-        let Ok(content) = fs::read(&path) else {
-            continue;
-        };
-        for (number, line) in content.split(|byte| *byte == b'\n').enumerate() {
-            let Some(value) = form
-                .captures(line)
-                .and_then(|parts| parts.get(1).or(parts.get(2)).or(parts.get(3)))
-            else {
-                continue;
-            };
-            if value.is_empty() || value.as_bytes() == b"/dev/null" {
-                continue;
-            }
-            match expand(value.as_bytes(), environment) {
-                Some(path) => wanted.push(Source::new(program, path)),
-                None => notes.push(Note::Unresolved {
-                    path: path.clone(),
-                    line: number + 1,
-                }),
-            }
+/// Reads the settings of bash and zsh, because `HISTFILE` is seldom passed on
+/// to other programs.
+fn settings(environment: &Environment) -> [(Program, Settings<'_>); 2] {
+    let home = &environment.home;
+    let new = || Settings::new(home, &*environment.get);
+    let mut bash = new().with("HISTFILE", &home.join(".bash_history"));
+    for name in BASH {
+        bash.read(&home.join(name));
+    }
+    let mut zsh = new();
+    for name in ZSH_FIRST.iter().chain(&ZSH_SYSTEM) {
+        zsh.read(&home.join(name));
+    }
+    let mut directories = zsh.paths("ZDOTDIR");
+    directories.extend([home.clone(), home.join(".config/zsh")]);
+    for directory in directories {
+        for name in ZSH {
+            zsh.read(&directory.join(name));
         }
     }
-}
-
-/// Fills in `~`, `$NAME`, `${NAME}` and `${NAME:-other}`. Nothing else is
-/// understood.
-fn expand(value: &[u8], environment: &Environment) -> Option<PathBuf> {
-    static FORM: OnceLock<Regex> = OnceLock::new();
-    let form = FORM.get_or_init(|| {
-        RegexBuilder::new(r"\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)(?::?-([^{}]*))?\})")
-            .unicode(false)
-            .build()
-            .expect("the pattern is a constant that a test uses")
-    });
-    let mut path = value.to_vec();
-    for _ in 0..4 {
-        let mut is_known = true;
-        path = form
-            .replace_all(&path, |parts: &Captures| {
-                let name = parts
-                    .get(1)
-                    .or(parts.get(2))
-                    .map_or(&b""[..], |name| name.as_bytes());
-                let name = std::str::from_utf8(name).unwrap_or_default();
-                let known = match name {
-                    "HOME" => Some(environment.home.clone()),
-                    "ZDOTDIR" => Some(environment.directory("ZDOTDIR", "")),
-                    "XDG_STATE_HOME" | "XDG_DATA_HOME" | "XDG_CACHE_HOME" | "XDG_CONFIG_HOME" => {
-                        environment.path(name)
-                    }
-                    _ => None,
-                };
-                match (known, parts.get(3)) {
-                    (Some(path), _) => path.into_os_string().into_vec(),
-                    (None, Some(other)) => other.as_bytes().to_vec(),
-                    (None, None) => {
-                        is_known = false;
-                        Vec::new()
-                    }
-                }
-            })
-            .into_owned();
-        if !is_known {
-            return None;
-        }
-    }
-    if path.iter().any(|byte| b"$`*?(){}".contains(byte)) {
-        return None;
-    }
-    let path = match path.strip_prefix(b"~/") {
-        Some(rest) => environment.home.join(OsString::from_vec(rest.to_vec())),
-        None => PathBuf::from(OsString::from_vec(path)),
-    };
-    path.is_absolute().then_some(path)
+    [(Program::Bash, bash), (Program::Zsh, zsh)]
 }
 
 fn beginning(path: &Path) -> Vec<u8> {

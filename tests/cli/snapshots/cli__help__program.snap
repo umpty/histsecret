@@ -30,9 +30,10 @@ Exit codes:
   0    find and check: nothing that is certainly a secret was found
        remove: everything that was to be removed is gone
   1    find and check: a secret was found
-       remove: something was not removed, or can come back
+       remove: something was not removed, or an open program can write it back
   2    wrong usage
-  3    something could not be read, also when secrets were found
+  3    something could not be read, also when secrets were found, or there was
+       no history to read
   129  stopped by a hangup
   130  stopped by Ctrl-C
   143  stopped by a termination signal

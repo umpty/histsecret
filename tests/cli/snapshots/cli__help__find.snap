@@ -23,8 +23,10 @@ Options:
 Without a file it reads the histories of this user: bash, zsh, fish,
 PowerShell, ash, psql, mysql, mariadb, sqlite, redis-cli, valkey-cli, python,
 node and less, where they are by default, where the environment says and where
-HISTFILE in the settings of the shell says. Copies next to them count too, such
-as .bash_history.old.
+HISTFILE in the settings of the shell says. The settings are read and not run,
+with the files that they source. A line that says it in a way that takes more
+than reading is named, and the exit code is 3. Copies next to a history count
+too, such as .bash_history.old. The histories that were read are named.
 
 The secrets are never shown, not even a part of one. What is possibly a secret
 is listed apart and does not change the exit code.

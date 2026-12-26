@@ -64,19 +64,21 @@ impl History {
     }
 
     pub fn suspects(&self) -> Vec<Suspect> {
-        self.entries
-            .iter()
-            .enumerate()
-            .filter_map(|(number, entry)| {
-                let text = format::text(&self.content, entry);
-                let secrets = detect::secrets(&text.bytes, entry.language);
-                (!secrets.is_empty()).then_some(Suspect {
-                    entry: number,
-                    text,
-                    secrets,
-                })
-            })
+        (0..self.entries.len())
+            .filter_map(|entry| self.suspect(entry))
             .collect()
+    }
+
+    /// The entry with that number, when it has a secret.
+    pub fn suspect(&self, entry: usize) -> Option<Suspect> {
+        let place = self.entries.get(entry)?;
+        let text = format::text(&self.content, place);
+        let secrets = detect::secrets(&text.bytes, place.language);
+        (!secrets.is_empty()).then_some(Suspect {
+            entry,
+            text,
+            secrets,
+        })
     }
 
     /// The number of the line in the file where a suspect has its first secret.
@@ -158,15 +160,17 @@ impl Known {
                     text: format::text(&history.content, entry),
                     secrets: Vec::new(),
                 });
-            if !suspect.is_certain() {
-                let copies = values.find_iter(&suspect.text.bytes).map(|copy| Found {
+            let text = &suspect.text.bytes;
+            let copies = values
+                .find_iter(text)
+                .filter(|copy| detect::stands_alone(text, &copy.range()))
+                .map(|copy| Found {
                     place: copy.range(),
                     kind: self.kinds[copy.pattern().as_usize()],
                     is_certain: true,
                 });
-                suspect.secrets.extend(copies);
-                suspect.secrets = detect::merge(suspect.secrets);
-            }
+            suspect.secrets.extend(copies);
+            suspect.secrets = detect::merge(suspect.secrets);
             if !suspect.secrets.is_empty() {
                 suspects.push(suspect);
             }
@@ -190,15 +194,23 @@ pub fn read(path: &Path) -> Result<Vec<u8>, Problem> {
     if !details.is_file() {
         return Err(Problem::NotAFile(path.to_owned()));
     }
+    read_all(&file, path)
+}
+
+/// What can be read, under the name that a problem gives it.
+pub fn read_all(from: impl Read, path: &Path) -> Result<Vec<u8>, Problem> {
+    let content = read_at_most(LARGEST, from).map_err(|source| Problem::Read {
+        path: path.to_owned(),
+        source,
+    })?;
+    content.ok_or_else(|| Problem::TooLarge(path.to_owned()))
+}
+
+/// Nothing when there is more, of which only one byte is read.
+fn read_at_most(most: u64, from: impl Read) -> io::Result<Option<Vec<u8>>> {
     let mut content = Vec::new();
-    (&file)
-        .take(LARGEST + 1)
-        .read_to_end(&mut content)
-        .map_err(problem)?;
-    if content.len() as u64 > LARGEST {
-        return Err(Problem::TooLarge(path.to_owned()));
-    }
-    Ok(content)
+    from.take(most + 1).read_to_end(&mut content)?;
+    Ok(Some(content).filter(|content| content.len() as u64 <= most))
 }
 
 fn open(path: &Path) -> io::Result<File> {
@@ -207,4 +219,31 @@ fn open(path: &Path) -> io::Result<File> {
         .read(true)
         .custom_flags(flags.bits().cast_signed())
         .open(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Endless(u64);
+
+    impl Read for Endless {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            self.0 += buffer.len() as u64;
+            buffer.fill(b'a');
+            Ok(buffer.len())
+        }
+    }
+
+    #[test]
+    fn stops_reading_what_is_too_large() {
+        for (length, is_read) in [(0, true), (99, true), (100, true), (101, false)] {
+            let content = vec![b'a'; length];
+            let read = read_at_most(100, &content[..]).unwrap();
+            assert_eq!(read, is_read.then_some(content));
+        }
+        let mut endless = Endless(0);
+        assert_eq!(read_at_most(100, &mut endless).unwrap(), None);
+        assert_eq!(endless.0, 101);
+    }
 }

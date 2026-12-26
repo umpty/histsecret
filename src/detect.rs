@@ -14,6 +14,7 @@ use regex::bytes::{Regex, RegexBuilder};
 use crate::format::find;
 use crate::program::Language;
 use crate::words::{self, Word};
+use pair::Place;
 
 /// What kind of secret it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,19 +82,18 @@ pub fn is_covered_everywhere(value: &[u8]) -> bool {
     value.len() >= SHORTEST_COPY && !value::is_weak(value)
 }
 
-/// The places of the secrets and of every other copy of them in the command,
-/// in order and without overlap.
+/// The places of the secrets and of every other copy of them in the command, also
+/// of each word of one that has spaces, in order and without overlap.
 pub fn with_copies(text: &[u8], secrets: &[Found]) -> Vec<Range<usize>> {
     let mut places: Vec<Range<usize>> = Vec::new();
     for secret in secrets {
         places.push(secret.place.clone());
-        let value = &text[secret.place.clone()];
-        let mut from = 0;
-        while is_covered_everywhere(value)
-            && let Some(at) = find(&text[from..], value)
-        {
-            places.push(from + at..from + at + value.len());
-            from += at + value.len();
+        for value in words_of(&text[secret.place.clone()]) {
+            let mut from = 0;
+            while let Some(at) = find(&text[from..], value) {
+                places.push(from + at..from + at + value.len());
+                from += at + value.len();
+            }
         }
     }
     places.sort_by_key(|place| (place.start, place.end));
@@ -107,10 +107,35 @@ pub fn with_copies(text: &[u8], secrets: &[Found]) -> Vec<Range<usize>> {
     joined
 }
 
+/// The secret and its words, without those that are too short or too common to
+/// be known by themselves.
+pub fn words_of(secret: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let has_spaces = secret.iter().any(u8::is_ascii_whitespace);
+    std::iter::once(secret)
+        .chain(
+            secret
+                .split(u8::is_ascii_whitespace)
+                .filter(move |_| has_spaces),
+        )
+        .filter(|value| is_covered_everywhere(value))
+}
+
 /// Whether a value is so unusual that it is the same secret wherever it stands.
 pub fn is_telling(secret: &[u8]) -> bool {
-    const SHORTEST: usize = 8;
+    const SHORTEST: usize = 6;
     secret.len() >= SHORTEST && value::classify(secret, secret.len()) == value::Class::Strong
+}
+
+/// Whether a copy of a secret is one, and not a part of a longer word that has
+/// the same letters by chance.
+pub fn stands_alone(text: &[u8], place: &Range<usize>) -> bool {
+    const UNLIKELY_BY_CHANCE: usize = 10;
+    let is_letter = |at: Option<usize>| {
+        at.and_then(|at| text.get(at))
+            .is_some_and(u8::is_ascii_alphanumeric)
+    };
+    place.len() >= UNLIKELY_BY_CHANCE
+        || !(is_letter(place.start.checked_sub(1)) || is_letter(Some(place.end)))
 }
 
 /// Words that look like a secret, although nothing says that they are one. They
@@ -134,7 +159,7 @@ pub(crate) fn suspicious_words(text: &[u8]) -> Vec<Range<usize>> {
 }
 
 fn code(text: &[u8], found: &mut Vec<Found>) {
-    pair::find(text, pair::Place::Code, ExactSizeIterator::len, found);
+    pair::find(text, Place::Code, ExactSizeIterator::len, found);
 }
 
 fn shell(text: &[u8], language: Language, depth: usize, found: &mut Vec<Found>) {
@@ -146,17 +171,27 @@ fn shell(text: &[u8], language: Language, depth: usize, found: &mut Vec<Found>) 
             |range| part.start + range.start..part.start + range.end,
             found,
             |text, found| {
-                pair::find(text, pair::Place::Word, ExactSizeIterator::len, found);
+                pair::find(text, Place::Word, ExactSizeIterator::len, found);
             },
         );
+        // Commands are kept for later with a # before them.
+        let marks = text[part.clone()].iter().take_while(|byte| **byte == b'#');
+        let start = part.start + marks.count();
+        if start > part.start && depth < DEEPEST {
+            within(
+                &text[start..part.end],
+                |range| start + range.start..start + range.end,
+                found,
+                |text, found| shell(text, language, depth + 1, found),
+            );
+        }
     }
     for command in &line.commands {
-        let is_message = |at: usize| {
-            at.checked_sub(1).is_some_and(|before| {
-                [&b"-m"[..], b"--message", b"-am"].contains(&command.words[before].bytes.as_slice())
-            })
-        };
+        let places = places(&command.words, depth);
         assignments(&command.words, language, found);
+        if depth == 0 {
+            setting(text, &command.words, found);
+        }
         for (at, word) in command.words.iter().enumerate() {
             if word.bytes.is_empty() {
                 continue;
@@ -166,8 +201,9 @@ fn shell(text: &[u8], language: Language, depth: usize, found: &mut Vec<Found>) 
                 |range| word.typed(&range),
                 found,
                 |text, found| {
-                    pair::find(text, pair::Place::Word, |range| word.literal(range), found);
-                    let is_command = text.contains(&b' ') && !is_message(at) && depth < DEEPEST;
+                    pair::find(text, places[at], |range| word.literal(range), found);
+                    let is_command =
+                        text.contains(&b' ') && places[at] != Place::Message && depth < DEEPEST;
                     if is_command {
                         shell(text, Language::Shell, depth + 1, found);
                         query::sql(text, found);
@@ -187,6 +223,68 @@ fn shell(text: &[u8], language: Language, depth: usize, found: &mut Vec<Found>) 
                 },
             );
         }
+    }
+}
+
+/// What each word of a command is: a command line for another shell, a message,
+/// or anything else.
+fn places(words: &[Word], depth: usize) -> Vec<Place> {
+    let shells = command::shells(words);
+    let mut before: &[u8] = b"";
+    words
+        .iter()
+        .enumerate()
+        .map(|(at, word)| {
+            let is_script =
+                before.starts_with(b"-") && !before.starts_with(b"--") && before.ends_with(b"c");
+            let is_command =
+                is_script || before == b"--command" || shells.is_some_and(|start| at > start);
+            let place = if [&b"-m"[..], b"--message", b"-am"].contains(&before) {
+                Place::Message
+            } else if is_command && depth < DEEPEST && word.bytes.contains(&b' ') {
+                Place::Command
+            } else {
+                Place::Word
+            };
+            before = &word.bytes;
+            place
+        })
+        .collect()
+}
+
+/// `password: value` and `password = value` on a line of their own, as a here
+/// document leaves them in a history that has every line as a command.
+fn setting(text: &[u8], words: &[Word], found: &mut Vec<Found>) {
+    let mut words = words.iter().skip_while(|word| word.bytes == b"-");
+    let Some((name, next)) = words.next().zip(words.next()) else {
+        return;
+    };
+    let is_name = |name: &[u8]| {
+        !name.is_empty()
+            && name
+                .iter()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(byte))
+    };
+    let value = match name.bytes.strip_suffix(b":") {
+        Some(_) => Some(next),
+        None if next.bytes == b"=" || next.bytes == b":" => words.next(),
+        None => None,
+    };
+    let bare = name.bytes.strip_suffix(b":").unwrap_or(&name.bytes);
+    if let Some(value) = value.filter(|value| is_name(bare) && !value.bytes.is_empty()) {
+        let typed = value.typed(&(0..value.bytes.len()));
+        let line = text[typed.end..]
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .map_or(text.len(), |length| typed.end + length);
+        let rest = text[typed.end..line].trim_ascii_end();
+        let is_whole = rest.is_empty() || rest == b"\"" || rest == b"'";
+        let end = if is_whole {
+            typed.end
+        } else {
+            typed.end + rest.len()
+        };
+        pair::setting(bare, value, typed.start..end, found);
     }
 }
 

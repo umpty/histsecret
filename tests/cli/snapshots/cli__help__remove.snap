@@ -39,9 +39,10 @@ A removed secret is not safe again. It can still be in backups, snapshots,
 synchronized copies, the memory of open programs and the unused space of the
 disk, and others can have read it. Replace it, then remove it.
 
-Programs that are open are named, with what makes them forget. python, node,
-redis-cli, psql, mysql, mariadb, sqlite and less write their whole history back
-from memory, so close them first.
+Programs that are open are named, with what makes them forget. All but fish and
+PowerShell can write what they remember back, and then the exit code is 1. bash
+and zsh do so with some settings, such as unsetopt append_history. python, node,
+redis-cli, psql, mysql, mariadb, sqlite and less always do, so close them first.
 
 With --json every line is one command as in find, with one more field:
   action    removed or masked, with --dry-run would_remove or would_mask

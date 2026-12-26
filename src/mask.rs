@@ -112,6 +112,14 @@ mod tests {
                 "mysql -p******** ********",
             ),
             ("mysql -pTr0ub4dor Hunter+22", "mysql -p******** ********"),
+            (
+                "q8Zk2Lw9Xn4Vb7Rt1Mc x; mysql -pTr0ub4dor",
+                "******** x; mysql -p********",
+            ),
+            (
+                "mysql -p'Tr0ub4 kestrel'; echo kestrel",
+                "mysql -p'********'; echo ********",
+            ),
             ("mysql -pTr0ub4dor shop-2024", "mysql -p******** shop-2024"),
         ] {
             assert_eq!(shown(text), expected);
@@ -125,8 +133,8 @@ mod tests {
             "... mysql -p******** \\u{1b}[2J\\u{202e}x\\r ..."
         );
         let long = format!(
-            "{} mysql -pTr0ub4dor {}",
-            "a ".repeat(200),
+            "{}mysql -pTr0ub4dor {}",
+            "a; ".repeat(200),
             "b ".repeat(200)
         );
         let line = shown(&long);

@@ -31,7 +31,7 @@ shellclear in Go, PassDetective, gitleaks and trufflehog were run in a container
 
 ## What makes this one worth using
 
-1. It reads thirteen kinds of history, also those of psql, mysql, redis-cli, sqlite, python, node and less, and finds secrets by their place on the command line of 132 programs.
+1. It reads thirteen kinds of history, also those of psql, mysql, redis-cli, sqlite, python, node and less, and finds secrets by their place on the command line of 169 programs.
 2. It leaves nothing behind: no part of a secret in the output and no copy with the secrets. What can bring them back is named: programs that are open, by name and with the command that makes them forget.
 3. It keeps new ones out, in bash, zsh, fish and PowerShell.
 4. What it does to a file is checked against the real programs, in several versions.
@@ -64,7 +64,7 @@ One command installs and updates it on Linux and macOS, with the umpty installer
 | `check` on one command, 99th percentile of 200 runs, which is what the guard adds to every command | under 50 ms | `benches/budgets.rs` |
 | `find` on a zsh history of 100,000 commands | under 1 s | `benches/budgets.rs` |
 | Resident memory of that | under 150 MB | `benches/budgets.rs` |
-| Harmless commands reported as certain, in the 12,607 commands of nl2bash and those of the tldr pages | under 1 in 1000 | `tests/accuracy.sh` |
+| Harmless commands reported as certain, in the 12,607 commands of nl2bash and those of the tldr pages. Examples with made up secrets do not count | under 1 in 1000 | `tests/accuracy.sh` |
 
 ## Entry points
 
@@ -72,7 +72,7 @@ One command installs and updates it on Linux and macOS, with the umpty installer
 |---|---|
 | Arguments | Parsed into types before anything is read. File names are printed with control characters and invisible characters escaped |
 | Environment | Only the names of histories are read from it. Without `HOME` it stops, and never asks the user database for another directory |
-| Settings of the shells | Read only for a line with `HISTFILE=`. Nothing in them is run. A line that is not simple is named as not understood |
+| Settings of the shells | Read for `HISTFILE`, `ZDOTDIR` and the other names of places, with the files that they source, at most 500 and 8 deep. Nothing in them is run. A line that names a history and takes more than reading is named as not understood |
 | Histories | Any bytes. At most 256 MiB each. Devices and pipes are not waited for. Shown with control characters escaped |
 | Secrets | Never in the output, a message, a panic, a file or an argument of another program. The one program that is started is `/bin/ps` on macOS |
 | A history that changes during the run | Locked the way fish and zsh do it, read again before it is replaced, and what is appended to the old file at the last moment is added to the new one. Checked again at the end |
@@ -88,17 +88,21 @@ Out of scope: a program that replaces the whole history by a rename in the micro
 - **Certain and possible.** Certain is a token with a form of its own, or a value that is not a word, a name, a variable or a famous test password, in a place that takes a secret. Only that changes the exit code and is removed without `--possible`.
 - **A secret that is known is looked for in every history**, also where nothing says that it is one.
 - **Too much is masked rather than too little.** After `password=` in an address everything up to the next space is covered, because a password can have an ampersand in it.
+- **`remove` exits 1 while bash or zsh is open**, also when most of them would only add to the file. Whether one replaces the whole file depends on its settings and on what is typed in it, which another program cannot see.
+- **A secret in quotes goes on until the quote ends.** Without quotes of its own a password with spaces has no other end, so what follows it there is covered too.
+- **The guard of bash does its work after the command.** A `DEBUG` trap can refuse one before, and other tools use it, so that would break them.
 - **The lines of a bash history without dates are commands of their own**, because bash reads them so.
 
 ## Deviations
 
 - **No Windows build.** The locks, the replacement in one step and the list of open programs work differently there. Histories of PowerShell on Linux and macOS are read.
-- **`find` exits 1 when it finds a certain secret**, as interface.md asks of a scan, and `remove` exits 1 when a secret is still there or is going to come back.
+- **`find` exits 1 when it finds a certain secret**, as interface.md asks of a scan, and `remove` exits 1 when a secret is still there or can come back.
 
 ## Done
 
 - Real bash, zsh, fish, PowerShell, psql, mysql, mariadb, sqlite, redis-cli, python, node and less, in old and new versions, read the changed history as before, without the removed commands.
 - Random secrets in many commands and formats never show up in the output or in a file, not even four characters of one.
 - Shells that append at the same time lose nothing.
+- The guards lose no other command, also when the settings are read again, several lines are pasted at once, or another setting saves every command early.
 - Every command that the program prints was run in the shell it is for.
 - The budgets are met.

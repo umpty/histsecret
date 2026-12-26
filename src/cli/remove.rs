@@ -32,10 +32,11 @@ pub(super) fn run_remove(remove: &Remove) -> Result<u8, Failure> {
     }
     let loaded = load(selection)?;
     let mut suspects = history::suspects(&loaded.histories);
+    let all: usize = suspects.iter().map(Vec::len).sum();
     for suspects in &mut suspects {
         suspects.retain(|suspect| remove.possible || suspect.is_certain());
     }
-    let total = suspects.iter().map(Vec::len).sum();
+    let total: usize = suspects.iter().map(Vec::len).sum();
     if remove.dry_run || !(selection.json || remove.yes) {
         let mut list = List::new(selection.json, Some(remove.action().would));
         list.add(&loaded.histories, &suspects, "", |_| true)?;
@@ -51,6 +52,7 @@ pub(super) fn run_remove(remove: &Remove) -> Result<u8, Failure> {
         if !selection.quiet {
             let nothing = ["nothing was changed", "nothing to remove"];
             complain(&nothing[usize::from(total == 0)]);
+            tell_what_is_possible(all - total);
         }
         return Ok(loaded.code(is_complete));
     }
@@ -64,6 +66,9 @@ pub(super) fn run_remove(remove: &Remove) -> Result<u8, Failure> {
     if let Some(code) = stop.code() {
         complain(&"stopped");
         return Ok(code);
+    }
+    if !selection.quiet {
+        tell_what_is_possible(all - total);
     }
     let comes_back = tell_what_remains(&removed.histories, &loaded.live, selection.quiet);
     Ok(loaded.code(is_complete && removed.is_complete && !comes_back))
@@ -214,8 +219,17 @@ fn change(
     }
 }
 
-/// Says where the secrets can still be. Returns whether an open program is going
-/// to write them back.
+fn tell_what_is_possible(count_left: usize) {
+    if count_left > 0 {
+        let commands = count(count_left, "command has", "commands have");
+        complain(&format!(
+            "{commands} only possibly a secret. find shows them, and --possible removes them"
+        ));
+    }
+}
+
+/// Says where the secrets can still be. Returns whether an open program can write
+/// them back.
 fn tell_what_remains(changed: &[&History], live: &BTreeSet<PathBuf>, is_quiet: bool) -> bool {
     let open = open::open_programs();
     let is_live = |history: &&&History| {
@@ -231,9 +245,9 @@ fn tell_what_remains(changed: &[&History], live: &BTreeSet<PathBuf>, is_quiet: b
     let mut comes_back = false;
     for program in programs {
         let count = open.iter().filter(|open| **open == program).count();
-        if count > 0 && (program.writes_all_back() || !is_quiet) {
+        if count > 0 && (program.writes_back() || !is_quiet) {
             complain(&Note::Remembers { program, count });
-            comes_back |= program.writes_all_back();
+            comes_back |= program.writes_back();
         }
     }
     if !is_quiet {

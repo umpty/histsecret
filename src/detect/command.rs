@@ -1,6 +1,7 @@
 //! Secrets that are known by their place in the command line of a program.
 
 mod places;
+mod start;
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -10,12 +11,21 @@ use super::name::{self, Hint};
 use super::value::{self, Class};
 use super::{Found, Kind};
 use crate::words::{Command, Word};
-use places::{OPTION, OPTIONS, PROGRAMS, Program, READERS};
+use places::{LOGIN, OPTION, OPTIONS, PROGRAMS, Program, READERS, SESSION};
 
-/// Words before the name of a program that is not started there.
-const NOT_RUN: [&str; 18] = [
-    "-iname", "-name", "-path", "disable", "enable", "grep", "install", "man", "pgrep", "pkill",
-    "purge", "remove", "restart", "start", "status", "stop", "whereis", "which",
+/// Options before an argument that take a value themselves.
+const VALUED: [&str; 11] = [
+    "-salt",
+    "-in",
+    "-m",
+    "--method",
+    "-S",
+    "--salt",
+    "-R",
+    "--rounds",
+    "-P",
+    "-target-ip",
+    "-dc-ip",
 ];
 
 /// Where in a word the secret is.
@@ -24,31 +34,53 @@ enum Part {
     All,
     After(u8),
     Source,
+    /// The password in `user/password@server`, after the sign.
+    Login(u8),
 }
 
 pub(super) fn find(commands: &[Command], found: &mut Vec<Found>) {
     for (at, command) in commands.iter().enumerate() {
         options(command, found);
         settings(command, found);
-        for (start, word) in command.words.iter().enumerate() {
-            let is_run = start.checked_sub(1).is_none_or(|before| {
-                !NOT_RUN
-                    .iter()
-                    .any(|word| word.as_bytes() == command.words[before].bytes)
-            });
-            if !is_run {
-                continue;
-            }
-            let name = base_name(&word.bytes);
-            for program in programs(name) {
-                for place in program.places.split(' ') {
-                    let words = &command.words[start + 1..];
-                    look(place, words, program, found);
-                }
-            }
+        let starts = start::starts(&command.words);
+        for start in &starts {
+            program(&command.words, *start, found);
         }
+        if let Some(last) = starts.last()
+            && start::may_start(&command.words[*last])
+        {
+            let mut possible = Vec::new();
+            for at in last + 1..command.words.len() {
+                program(&command.words, at, &mut possible);
+            }
+            possible.retain(|secret| secret.is_certain);
+            found.extend(possible.into_iter().map(|secret| Found {
+                is_certain: false,
+                ..secret
+            }));
+        }
+        cookies(command, found);
+        expect(commands, at, found);
         input(commands, at, found);
     }
+}
+
+fn program(words: &[Word], start: usize, found: &mut Vec<Found>) {
+    for program in programs(base_name(&words[start].bytes)) {
+        for place in program.places.split(' ') {
+            look(place, &words[start + 1..], program, found);
+        }
+    }
+}
+
+/// Where a program stands that takes a command line as its arguments.
+pub(super) fn shells(words: &[Word]) -> Option<usize> {
+    start::starts(words).into_iter().find(|at| {
+        let name = base_name(&words[*at].bytes);
+        ["ssh", "eval", "watch", "mosh"]
+            .iter()
+            .any(|shell| shell.as_bytes() == name)
+    })
 }
 
 /// The entries for the name of a program. Every word of every command is looked
@@ -67,12 +99,21 @@ fn programs(name: &[u8]) -> impl Iterator<Item = &'static Program> {
     names.get(name).into_iter().flatten().copied()
 }
 
+const LITERAL: &[u8] = b"--from-literal=";
+const COOKIE: &[u8] = b"cookie:";
+/// Shorter values say which language or page somebody chose.
+const SHORTEST_SESSION: usize = 16;
+
 fn is_one_of(name: &[u8], names: &str) -> bool {
     names.split(' ').any(|known| known.as_bytes() == name)
 }
 
 fn base_name(word: &[u8]) -> &[u8] {
     let name = word.rsplit(|byte| *byte == b'/').next().unwrap_or(word);
+    let name = match name.iter().position(|byte| *byte == b':') {
+        Some(tag @ 1..) => &name[..tag],
+        _ => name,
+    };
     name.strip_suffix(b".exe").unwrap_or(name)
 }
 
@@ -151,48 +192,53 @@ fn position(before: &str, number: &str, words: &[Word], kind: Kind, found: &mut 
             None => return,
         }
     };
-    if number.starts_with('=') {
+    if let Some(rest) = number.strip_prefix('=') {
         for word in words {
-            let Some(at) = word
-                .bytes
-                .iter()
-                .rposition(|byte| *byte == b'=')
-                .and_then(|_| {
-                    let from = usize::from(word.bytes.starts_with(b"--from-literal=")) * 15;
-                    word.bytes[from..]
-                        .iter()
-                        .position(|byte| *byte == b'=')
-                        .map(|at| from + at)
-                })
-            else {
-                continue;
-            };
-            let name = &word.bytes[..at];
-            if name.starts_with(b"--") && !name.starts_with(b"--from-literal=") {
-                continue;
-            }
-            let before = found.len();
-            report(word, at + 1..word.bytes.len(), Part::All, kind, found);
-            if number.ends_with('?') {
-                found[before..]
-                    .iter_mut()
-                    .for_each(|found| found.is_certain = false);
-            }
+            values(word, rest, kind, found);
         }
         return;
     }
+    let (number, part) = match number.as_bytes() {
+        [.., sign @ (b'/' | b':')] => (&number[..number.len() - 1], Part::Login(*sign)),
+        _ => (number, Part::All),
+    };
     let Ok(number) = number.parse::<usize>() else {
         return;
     };
     let is_argument = |at: &usize| {
-        let has_value = |word: &Word| word.bytes == b"-salt" || word.bytes == b"-in";
+        let has_value = |word: &Word| VALUED.iter().any(|option| option.as_bytes() == word.bytes);
         !words[*at].bytes.starts_with(b"-")
             && !at
                 .checked_sub(1)
                 .is_some_and(|before| has_value(&words[before]))
     };
     if let Some(at) = (0..words.len()).filter(is_argument).nth(number - 1) {
-        report(&words[at], 0..words[at].bytes.len(), Part::All, kind, found);
+        report(&words[at], 0..words[at].bytes.len(), part, kind, found);
+    }
+}
+
+/// The value in `name=value`, or in kubectl in `--from-literal=name=value`. Only
+/// one that looks like a secret or has the name of one is certain.
+fn values(word: &Word, rest: &str, kind: Kind, found: &mut Vec<Found>) {
+    let is_literal = word.bytes.starts_with(LITERAL);
+    let is_other_option = word.bytes.starts_with(b"-") && !is_literal;
+    if is_other_option || (rest == "literal" && !is_literal) {
+        return;
+    }
+    let start = if is_literal { LITERAL.len() } else { 0 };
+    let Some(length) = word.bytes[start..].iter().position(|byte| *byte == b'=') else {
+        return;
+    };
+    let range = start + length + 1..word.bytes.len();
+    let class = value::classify(&word.bytes[range.clone()], word.literal(&range));
+    let is_named = name::hint(&word.bytes[start..start + length]) == Some(Hint::Clear);
+    if class != Class::Nothing && !range.is_empty() {
+        found.push(Found {
+            place: word.typed(&range),
+            kind,
+            is_certain: rest != "?"
+                && (class == Class::Strong || (is_named && class == Class::Plain)),
+        });
     }
 }
 
@@ -204,6 +250,16 @@ fn report(word: &Word, range: Range<usize>, part: Part, kind: Kind, found: &mut 
             Some(at) => range.start + at + 1..range.end,
             None => return,
         },
+        Part::Login(sign) => {
+            let end = value
+                .iter()
+                .rposition(|byte| *byte == b'@')
+                .unwrap_or(value.len());
+            match value[..end].iter().position(|byte| *byte == sign) {
+                Some(at) => range.start + at + 1..range.start + end,
+                None => return,
+            }
+        }
         Part::Source => match value.strip_prefix(b"pass:") {
             Some(_) => range.start + 5..range.end,
             None => return,
@@ -237,14 +293,18 @@ fn options(command: &Command, found: &mut Vec<Found>) {
             .iter()
             .position(|byte| *byte == b'=')
             .unwrap_or(option.len());
-        let is_known = OPTIONS.iter().any(|known| {
-            known
-                .as_bytes()
-                .eq_ignore_ascii_case(&option[..name_length])
-        });
+        // It is the number of the key in `aws apigateway`.
+        let is_number = &option[..name_length] == b"api-key" && command.words[0].bytes == b"aws";
+        let is_known = !is_number
+            && OPTIONS.iter().any(|known| {
+                known
+                    .as_bytes()
+                    .eq_ignore_ascii_case(&option[..name_length])
+            });
         if !is_known {
             continue;
         }
+        let names_a_resource = option[..name_length].ends_with(b"secret");
         let (word, range) = if name_length < option.len() {
             (word, name_length + dashes + 1..word.bytes.len())
         } else {
@@ -258,7 +318,8 @@ fn options(command: &Command, found: &mut Vec<Found>) {
         }
         let class = value::classify(&word.bytes[range.clone()], word.literal(&range));
         if class != Class::Nothing {
-            let is_certain = class == Class::Strong;
+            let is_resource = names_a_resource && value::is_resource(&word.bytes[range.clone()]);
+            let is_certain = class == Class::Strong && !is_resource;
             found.push(Found {
                 place: word.typed(&range),
                 kind: OPTION,
@@ -327,35 +388,96 @@ fn input(commands: &[Command], at: usize, found: &mut Vec<Found>) {
     if let Some(word) = &command.input {
         report(word, 0..word.bytes.len(), part, kind, found);
     }
-    let Some(before) = at
-        .checked_sub(1)
-        .map(|at| &commands[at])
-        .filter(|before| before.is_piped)
-    else {
+    for before in commands[..at]
+        .iter()
+        .rev()
+        .take_while(|before| before.is_piped)
+    {
+        let [program, .., last] = before.words.as_slice() else {
+            continue;
+        };
+        if [&b"echo"[..], b"printf", b"print"].contains(&base_name(&program.bytes)) {
+            let end = last
+                .bytes
+                .strip_suffix(b"\\n")
+                .map_or(last.bytes.len(), <[u8]>::len);
+            report(last, 0..end, part, kind, found);
+        }
+    }
+}
+
+/// `-b name=value` of curl and a `Cookie:` header, when the value is that of a
+/// session.
+fn cookies(command: &Command, found: &mut Vec<Found>) {
+    let words = &command.words;
+    for (at, word) in words.iter().enumerate() {
+        let before = at
+            .checked_sub(1)
+            .map(|before| words[before].bytes.as_slice());
+        let start = if matches!(before, Some(b"-b" | b"--cookie")) {
+            0
+        } else if word.bytes.len() > COOKIE.len()
+            && word.bytes[..COOKIE.len()].eq_ignore_ascii_case(COOKIE)
+        {
+            COOKIE.len()
+        } else {
+            continue;
+        };
+        let mut from = start;
+        for part in word.bytes[start..].split_inclusive(|byte| *byte == b';') {
+            let end = from + part.strip_suffix(b";").unwrap_or(part).len();
+            let value = part
+                .iter()
+                .position(|byte| *byte == b'=')
+                .map(|sign| from + sign + 1);
+            from += part.len();
+            let Some(range) = value.map(|value| value..end) else {
+                continue;
+            };
+            let bytes = &word.bytes[range.clone()];
+            let is_session = bytes.len() >= SHORTEST_SESSION
+                && value::classify(bytes, word.literal(&range)) == Class::Strong;
+            if is_session {
+                found.push(Found {
+                    place: word.typed(&range),
+                    kind: SESSION,
+                    is_certain: true,
+                });
+            }
+        }
+    }
+}
+
+/// `send "secret"` in a script for expect, after it waited for a prompt.
+fn expect(commands: &[Command], at: usize, found: &mut Vec<Found>) {
+    let [send, .., last] = commands[at].words.as_slice() else {
         return;
     };
-    let is_print = before
-        .words
-        .first()
-        .is_some_and(|word| [&b"echo"[..], b"printf", b"print"].contains(&base_name(&word.bytes)));
-    if is_print
-        && before.words.len() > 1
-        && let Some(last) = before.words.last()
-    {
-        let end = last
-            .bytes
-            .strip_suffix(b"\\n")
+    let waits_for_password = at.checked_sub(1).is_some_and(|before| {
+        let words = &commands[before].words;
+        words.first().is_some_and(|word| word.bytes == b"expect")
+            && words.iter().any(|word| {
+                let text = word.bytes.to_ascii_lowercase();
+                [&b"assword"[..], b"assphrase", b"pin"]
+                    .iter()
+                    .any(|part| crate::format::find(&text, part).is_some())
+            })
+    });
+    if send.bytes == b"send" && waits_for_password {
+        let end = [&b"\\r"[..], b"\\n"]
+            .iter()
+            .find_map(|end| last.bytes.strip_suffix(*end))
             .map_or(last.bytes.len(), <[u8]>::len);
-        report(last, 0..end, part, kind, found);
+        report(last, 0..end, Part::All, LOGIN, found);
     }
 }
 
 fn reads_secret(command: &Command) -> Option<Kind> {
     let words = &command.words;
     READERS.iter().find_map(|(names, options, kind)| {
-        let at = words
-            .iter()
-            .position(|word| is_one_of(base_name(&word.bytes), names))?;
+        let at = start::starts(words)
+            .into_iter()
+            .find(|at| is_one_of(base_name(&words[*at].bytes), names))?;
         let has_option = options.is_empty()
             || words[at..]
                 .iter()
@@ -375,6 +497,7 @@ mod tests {
                 let place = place.rsplit('>').next().unwrap();
                 match place.split_once('+') {
                     Some((_, number)) => {
+                        let number = number.trim_end_matches(['/', ':']);
                         assert!(number.starts_with('=') || number.parse::<usize>().unwrap() > 0);
                     }
                     None => assert!(place.starts_with(['-', '/']), "{place}"),

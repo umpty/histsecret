@@ -2,13 +2,13 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use super::{FOUND, Failure, Selection, UNFINISHED, complain};
 use crate::history::{self, History};
 use crate::open;
-use crate::problem::{Note, Problem};
+use crate::problem::{Note, Problem, escape};
 use crate::program::Program;
 use crate::source::{self, Environment, Source};
 
@@ -60,9 +60,10 @@ pub(super) fn load(selection: &Selection) -> Result<Loaded, Failure> {
     live.retain(|source| !source.is_copy);
     notes.extend(unsaved(&live, &open::open_programs()));
     notes.iter().for_each(complain);
+    let is_unresolved = |note: &Note| matches!(note, Note::Unresolved { .. });
     let mut loaded = Loaded {
         histories: Vec::new(),
-        is_complete: true,
+        is_complete: !notes.iter().any(is_unresolved),
         live: live
             .iter()
             .filter_map(|source| fs::canonicalize(&source.path).ok())
@@ -77,6 +78,14 @@ pub(super) fn load(selection: &Selection) -> Result<Loaded, Failure> {
             }
         }
     }
+    if loaded.is_complete && loaded.histories.is_empty() {
+        return Err(Problem::NoHistory.into());
+    }
+    if !selection.quiet && !loaded.histories.is_empty() {
+        let paths = loaded.histories.iter().map(|history| escape(&history.path));
+        let paths: Vec<String> = paths.collect();
+        complain(&format!("read {}", paths.join(", ")));
+    }
     Ok(loaded)
 }
 
@@ -84,17 +93,7 @@ pub(super) fn load(selection: &Selection) -> Result<Loaded, Failure> {
 fn named(path: &Path, program: Option<Program>) -> Result<History, Problem> {
     let (path, content) = if path.as_os_str() == "-" {
         let path = PathBuf::from("standard input");
-        let mut content = Vec::new();
-        io::stdin()
-            .take(history::LARGEST + 1)
-            .read_to_end(&mut content)
-            .map_err(|source| Problem::Read {
-                path: path.clone(),
-                source,
-            })?;
-        if content.len() as u64 > history::LARGEST {
-            return Err(Problem::TooLarge(path));
-        }
+        let content = history::read_all(io::stdin(), &path)?;
         (path, content)
     } else {
         (path.to_owned(), history::read(path)?)

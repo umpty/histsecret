@@ -207,6 +207,21 @@ fn an_open_shell_can_be_made_to_forget() {
         terminal.enter("echo before");
         terminal.enter(&format!("export DB_PASSWORD={secret}"));
         terminal.enter(save);
+        terminal.enter(&format!("echo --password={secret}"));
+        terminal.enter(save);
+        // bash and zsh can write what they remember back, also without being
+        // asked to, and fish and PowerShell only add to the file.
+        let writes_back = ["bash", "zsh"].contains(&shell.name);
+        let quiet = home.run(&["remove", "--yes", "--quiet"]);
+        assert_eq!(quiet.code, Some(i32::from(writes_back)), "{}", quiet.stderr);
+        assert_eq!(
+            quiet.stderr.contains(" is open"),
+            writes_back,
+            "{}",
+            quiet.stderr
+        );
+        terminal.enter(&format!("export DB_PASSWORD={secret}"));
+        terminal.enter(save);
         let run = home.run(&["remove", "--yes"]);
         assert!(
             run.stderr.contains("removed 1 command in 1 history"),
@@ -218,6 +233,7 @@ fn an_open_shell_can_be_made_to_forget() {
             "{}",
             run.stderr
         );
+        assert_eq!(run.code, Some(i32::from(writes_back)), "{}", run.stderr);
         assert!(run.stderr.contains(reload), "{}", run.stderr);
         terminal.enter(reload);
         terminal.enter("echo after");

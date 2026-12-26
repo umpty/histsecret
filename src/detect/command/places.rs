@@ -12,7 +12,9 @@ pub(super) struct Program {
     ///   or what follows `=`.
     /// - `login+2` is the second word that is no option after `login`, and
     ///   `+1` the first after the name of the program.
-    /// - `login+=` is every `name=value` after `login`, whatever the name is.
+    /// - `login+=` is every `name=value` after `login`, whatever the name is, with
+    ///   `literal` only in `--from-literal`, and with `?` never certain.
+    /// - `+1/` and `+1:` are the password in `user/password@server`.
     /// - A sign at the end says which part is secret: all after `:`, `%` or
     ///   `,`, or `~` for `pass:secret` as openssl has it.
     pub(super) places: &'static str,
@@ -39,7 +41,7 @@ pub(super) const FILE: &str = "encrypt the file again with a new one";
 pub(super) const REGISTRY: &str = "the account at the registry";
 pub(super) const LDAP: &str = "the directory server, with a new password for that entry";
 
-pub(super) static PROGRAMS: [Program; 47] = [
+pub(super) static PROGRAMS: [Program; 51] = [
     program(
         "mysql mysqldump mysqladmin mysqlimport mysqlshow mysqlcheck mysqlslap mysqlbinlog mariadb mariadb-dump mariadb-admin mariadb-import mariadb-show mariadb-check mariadb-binlog mycli mydumper myloader",
         "-p^ --password= --password1= --password2= --password3=",
@@ -134,7 +136,7 @@ pub(super) static PROGRAMS: [Program; 47] = [
     ),
     program(
         "kubectl oc",
-        "secret+= --token --password",
+        "secret+=literal --token --password",
         "kubernetes-secret",
         "Kubernetes secret",
         "the service it is for, and then the secret in the cluster",
@@ -253,7 +255,7 @@ pub(super) static PROGRAMS: [Program; 47] = [
     ),
     program(
         "az",
-        "-p --password --account-key --sas-token --connection-string --admin-password",
+        "login>-p login>--password sql>-p mysql>-p postgres>-p --account-key --sas-token --connection-string --admin-password",
         "azure-secret",
         "Azure secret",
         "https://portal.azure.com",
@@ -356,6 +358,34 @@ pub(super) static PROGRAMS: [Program; 47] = [
         "Password of a broker or device",
         ACCOUNT,
     ),
+    program(
+        "sqlplus sqlplus64 sqlcl sqlldr expdp impdp exp imp",
+        "+1/",
+        "oracle-password",
+        "Oracle password",
+        DATABASE,
+    ),
+    program(
+        "psexec.py wmiexec.py smbexec.py atexec.py dcomexec.py secretsdump.py smbclient.py mssqlclient.py GetUserSPNs.py GetNPUsers.py GetADUsers.py lookupsid.py impacket-psexec impacket-wmiexec impacket-smbexec impacket-secretsdump impacket-smbclient impacket-mssqlclient impacket-GetUserSPNs",
+        "+1:",
+        "smb-password",
+        "SMB password",
+        ACCOUNT,
+    ),
+    program(
+        "useradd usermod",
+        "-p --password",
+        "login-password",
+        "Password of a user",
+        "passwd",
+    ),
+    program(
+        "snmpwalk snmpget snmpgetnext snmpset snmpbulkwalk snmpbulkget snmpstatus snmptable",
+        "-c -A -X",
+        "device-password",
+        "Password of a broker or device",
+        ACCOUNT,
+    ),
     program("mkpasswd", "+1", "password", "Password", ACCOUNT),
 ];
 
@@ -381,7 +411,7 @@ pub(super) const READERS: [(&str, &str, Kind); 10] = [
     ),
     (
         "passwd",
-        "--stdin",
+        "",
         Kind {
             id: "login-password",
             title: "Password of a user",
@@ -454,7 +484,8 @@ pub(super) const READERS: [(&str, &str, Kind); 10] = [
 ];
 
 /// Options that hold a secret in every program.
-pub(super) const OPTIONS: [&str; 22] = [
+pub(super) const OPTIONS: [&str; 23] = [
+    "certificate-key",
     "password",
     "passwd",
     "pass",
@@ -483,4 +514,16 @@ pub(super) const OPTION: Kind = Kind {
     id: "option",
     title: "Secret in an option",
     replace: ACCOUNT,
+};
+
+pub(super) const SESSION: Kind = Kind {
+    id: "session-cookie",
+    title: "Cookie of a session",
+    replace: "the web site, by logging out",
+};
+
+pub(super) const LOGIN: Kind = Kind {
+    id: "login-password",
+    title: "Password of a user",
+    replace: "passwd",
 };

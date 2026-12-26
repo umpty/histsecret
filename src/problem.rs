@@ -1,7 +1,7 @@
 //! What can go wrong with one history, and what the user should know about.
 
-use std::fmt::Write;
-use std::io;
+use std::fmt::{Display, Write as _};
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use crate::program::Program;
@@ -12,6 +12,8 @@ use crate::save::Refusal;
 pub enum Problem {
     #[error("HOME is not set, so the histories cannot be found. Name the files")]
     NoHome,
+    #[error("found no history to read, so nothing was checked. Name the files")]
+    NoHistory,
     #[error("cannot read {}: {source}", escape(.path))]
     Read { path: PathBuf, source: io::Error },
     #[error("cannot read {}: it is not a file", escape(.0))]
@@ -89,6 +91,11 @@ fn times(count: usize) -> String {
         2 => "twice".to_owned(),
         _ => format!("{count} times"),
     }
+}
+
+/// Writes a message to stderr. There is nowhere to report a failure to do so.
+pub fn complain(message: &impl Display) {
+    let _ = writeln!(io::stderr(), "histsecret: {message}");
 }
 
 /// Writes a path so that no name can break a line or control a terminal.

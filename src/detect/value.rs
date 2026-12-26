@@ -12,7 +12,10 @@ pub(super) enum Class {
     Strong,
 }
 
-const WEAK: [&str; 47] = [
+const WEAK: [&str; 50] = [
+    "community",
+    "public",
+    "private",
     "123",
     "1234",
     "12345",
@@ -128,6 +131,10 @@ pub(super) fn classify(value: &[u8], literal: usize) -> Class {
         || lower == b"redacted"
         || is_one_byte_repeated(&lower)
         || is_variable_name(value)
+        || is_ports(value)
+        || is_mount(value)
+        || is_lookup(value)
+        || is_digest(value)
         || is_reference(value);
     if is_placeholder {
         return Class::Nothing;
@@ -202,6 +209,24 @@ fn is_variable_name(value: &[u8]) -> bool {
             .any(|part| crate::format::find(value, part.as_bytes()).is_some())
 }
 
+/// `path/to/disk2`, which a password with one slash is not taken for.
+fn is_relative_path(value: &[u8]) -> bool {
+    let is_name = |part: &[u8]| {
+        part.first().is_some_and(u8::is_ascii_lowercase)
+            && part.iter().all(|byte| {
+                byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"_.-".contains(byte)
+            })
+    };
+    value.split(|byte| *byte == b'/').count() > 2 && value.split(|byte| *byte == b'/').all(is_name)
+}
+
+/// `sha256:...`, which identifies something public.
+fn is_digest(value: &[u8]) -> bool {
+    [&b"sha1:"[..], b"sha256:", b"sha384:", b"sha512:"]
+        .iter()
+        .any(|start| value.starts_with(start))
+}
+
 fn is_path(value: &[u8]) -> bool {
     [
         &b"/"[..],
@@ -228,6 +253,49 @@ fn is_path(value: &[u8]) -> bool {
         .any(|end| value.ends_with(end))
 }
 
+/// The name of something in a cluster, such as `app-db2`.
+pub(super) fn is_resource(value: &[u8]) -> bool {
+    value.contains(&b'-')
+        && value.split(|byte| *byte == b'-').all(|part| {
+            let letters = part
+                .iter()
+                .take_while(|byte| byte.is_ascii_lowercase())
+                .count();
+            !part.is_empty() && part.len() <= 16 && part[letters..].iter().all(u8::is_ascii_digit)
+        })
+}
+
+/// `var.db_password` of terraform, and `db-password:latest`, a secret by the name
+/// it has in a store.
+fn is_lookup(value: &[u8]) -> bool {
+    let is_name = |name: &[u8]| {
+        name.iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(byte))
+    };
+    value.strip_suffix(b":latest").is_some_and(is_name)
+        || [&b"var."[..], b"local.", b"data.", b"module.", b"env."]
+            .iter()
+            .any(|start| value.strip_prefix(*start).is_some_and(is_name))
+}
+
+/// `id=npm,src=.npmrc`, which tells docker where a secret is.
+fn is_mount(value: &[u8]) -> bool {
+    [&b"id="[..], b"source=", b"src=", b"type=", b"target="]
+        .iter()
+        .any(|start| value.starts_with(start))
+}
+
+/// `3306:3306`, the ports of a container.
+fn is_ports(value: &[u8]) -> bool {
+    value.contains(&b':')
+        && value.split(|byte| *byte == b':').all(|part| {
+            !part.is_empty()
+                && part
+                    .iter()
+                    .all(|byte| byte.is_ascii_digit() || *byte == b'.')
+        })
+}
+
 /// Long, without a structure that a person would read.
 pub(super) fn is_random(value: &[u8]) -> bool {
     const SHORTEST: usize = 16;
@@ -239,6 +307,7 @@ pub(super) fn is_random(value: &[u8]) -> bool {
         && value.iter().any(u8::is_ascii_alphabetic)
         && is_varied(value)
         && changes(value) * 4 >= value.len()
+        && !is_relative_path(value)
 }
 
 /// How often digits, small and capital letters follow each other.
@@ -265,8 +334,12 @@ pub(super) fn is_varied(value: &[u8]) -> bool {
     seen.iter().filter(|is| **is).count() >= (value.len() / 3).clamp(4, 10)
 }
 
-/// Letters and digits in one part, or signs that names do not have.
+/// Letters and digits in one part, small and capital letters without an order, or
+/// signs that names do not have.
 fn is_mixed(value: &[u8]) -> bool {
+    if is_relative_path(value) {
+        return false;
+    }
     if value
         .iter()
         .any(|byte| !byte.is_ascii_alphanumeric() && !b"-_./:,= ".contains(byte))
@@ -278,7 +351,7 @@ fn is_mixed(value: &[u8]) -> bool {
         let is_version =
             matches!(part, [b'v' | b'V', rest @ ..] if rest.iter().all(u8::is_ascii_digit));
         (has(u8::is_ascii_digit) && has(u8::is_ascii_alphabetic) && !is_version)
-            || (has(u8::is_ascii_lowercase) && part.iter().skip(1).any(u8::is_ascii_uppercase))
+            || (has(u8::is_ascii_lowercase) && changes(part) * 2 >= part.len())
     })
 }
 
