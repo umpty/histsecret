@@ -154,7 +154,9 @@ impl<'a> Settings<'a> {
         };
     }
 
-    /// `${NAME:=value}` and `${NAME=value}`.
+    /// `${NAME:=value}` and `${NAME=value}`. A history that is named so counts
+    /// also when another one was named before, because not every condition around
+    /// that one is understood.
     fn assign_unset(&mut self, word: &[u8], file: &Path, line: usize) {
         let mut at = 0;
         while let Some(start) = crate::format::find(&word[at..], b"${") {
@@ -162,7 +164,8 @@ impl<'a> Settings<'a> {
             let Some((name, sign, other)) = braces(&word[start..]) else {
                 return;
             };
-            if sign.ends_with(b"=") && self.values(name).is_none_or(|values| values == [b""]) {
+            let is_unset = || self.values(name).is_none_or(|values| values == [b""]);
+            if sign.ends_with(b"=") && (name == b"HISTFILE" || is_unset()) {
                 let value = self.value(other);
                 self.assign(name, value, file, line);
             }
@@ -464,6 +467,7 @@ mod tests {
             ("[ -z x ] || export HISTFILE=\"$HOME\"/'a b'", "a b"),
             (": \"${HISTFILE:=$HOME/.${SET:-x}/a}\"", ".set/a"),
             (": ${HISTFILE=~/a}", "a"),
+            ("HISTFILE=~/a; : ${HISTFILE:=~/b}", "a b"),
             ("D=$HOME/d\nHISTFILE=${NONE:-${D}}/a", "d/a"),
             ("typeset -g HISTFILE=\\\n~/a", "a"),
             ("if [ 1 ]; then HISTFILE=~/a; fi", "a"),
