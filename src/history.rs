@@ -194,15 +194,23 @@ pub fn read(path: &Path) -> Result<Vec<u8>, Problem> {
     if !details.is_file() {
         return Err(Problem::NotAFile(path.to_owned()));
     }
+    read_all(&file, path)
+}
+
+/// What can be read, under the name that a problem gives it.
+pub fn read_all(from: impl Read, path: &Path) -> Result<Vec<u8>, Problem> {
+    let content = read_at_most(LARGEST, from).map_err(|source| Problem::Read {
+        path: path.to_owned(),
+        source,
+    })?;
+    content.ok_or_else(|| Problem::TooLarge(path.to_owned()))
+}
+
+/// Nothing when there is more, of which only one byte is read.
+fn read_at_most(most: u64, from: impl Read) -> io::Result<Option<Vec<u8>>> {
     let mut content = Vec::new();
-    (&file)
-        .take(LARGEST + 1)
-        .read_to_end(&mut content)
-        .map_err(problem)?;
-    if content.len() as u64 > LARGEST {
-        return Err(Problem::TooLarge(path.to_owned()));
-    }
-    Ok(content)
+    from.take(most + 1).read_to_end(&mut content)?;
+    Ok(Some(content).filter(|content| content.len() as u64 <= most))
 }
 
 fn open(path: &Path) -> io::Result<File> {
@@ -211,4 +219,31 @@ fn open(path: &Path) -> io::Result<File> {
         .read(true)
         .custom_flags(flags.bits().cast_signed())
         .open(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Endless(u64);
+
+    impl Read for Endless {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            self.0 += buffer.len() as u64;
+            buffer.fill(b'a');
+            Ok(buffer.len())
+        }
+    }
+
+    #[test]
+    fn stops_reading_what_is_too_large() {
+        for (length, is_read) in [(0, true), (99, true), (100, true), (101, false)] {
+            let content = vec![b'a'; length];
+            let read = read_at_most(100, &content[..]).unwrap();
+            assert_eq!(read, is_read.then_some(content));
+        }
+        let mut endless = Endless(0);
+        assert_eq!(read_at_most(100, &mut endless).unwrap(), None);
+        assert_eq!(endless.0, 101);
+    }
 }

@@ -14,5 +14,6 @@ pub mod problem;
 pub mod program;
 pub mod report;
 pub mod save;
+pub mod settings;
 pub mod source;
 pub mod words;

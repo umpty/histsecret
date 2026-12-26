@@ -6,7 +6,6 @@ mod list;
 mod load;
 mod remove;
 
-use std::fmt::Display;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -18,7 +17,7 @@ use self::help::{CHECK_HELP, FIND_HELP, GUARD_HELP, HELP, REMOVE_HELP};
 use self::list::Output;
 use self::remove::run_remove;
 use crate::guard;
-use crate::problem::Problem;
+use crate::problem::{Problem, complain};
 use crate::program::Program;
 
 const FOUND: u8 = 1;
@@ -210,11 +209,6 @@ fn usage() -> clap::builder::StyledStr {
     }
 }
 
-/// Writes a message to stderr. There is nowhere to report a failure to do so.
-fn complain(message: &impl Display) {
-    let _ = writeln!(io::stderr(), "histsecret: {message}");
-}
-
 fn print(content: &[u8]) -> Result<u8, Failure> {
     let mut out = Output(io::stdout().lock());
     out.write_all(content)?;
@@ -255,4 +249,38 @@ fn manual(page: Option<Page>) -> Result<Vec<u8>, Failure> {
 
 fn count(number: usize, one: &str, many: &str) -> String {
     format!("{number} {}", if number == 1 { one } else { many })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STARTED: &str = "HISTSECRET_TEST_PANICS";
+
+    /// Only for the process that the test below starts.
+    #[test]
+    fn panics_when_asked() {
+        if let Some(content) = std::env::var_os(STARTED) {
+            keep_content_out_of_panics();
+            std::panic::panic_any(content.into_string().unwrap());
+        }
+    }
+
+    #[test]
+    fn a_panic_shows_nothing_of_a_history() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture", "cli::tests::panics_when_asked"])
+            .env(STARTED, "Tr0ub4dor")
+            .env("RUST_BACKTRACE", "full")
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let shown = [output.stdout, output.stderr].concat();
+        let shown = String::from_utf8_lossy(&shown);
+        assert!(
+            shown.contains("stopped by a fault in the program at src/cli.rs"),
+            "{shown}"
+        );
+        assert!(!shown.contains("Tr0ub4dor"), "{shown}");
+    }
 }

@@ -1,8 +1,8 @@
 //! `find` and `check`, which change nothing.
 
 use std::fmt::Write;
-use std::io::{self, Read};
-use std::path::PathBuf;
+use std::io;
+use std::path::Path;
 
 use super::list::List;
 use super::load::load;
@@ -48,18 +48,7 @@ pub(super) fn run_find(find: &Find) -> Result<u8, Failure> {
 }
 
 pub(super) fn run_check(check: &Check) -> Result<u8, Failure> {
-    let path = PathBuf::from("standard input");
-    let mut text = Vec::new();
-    io::stdin()
-        .take(history::LARGEST + 1)
-        .read_to_end(&mut text)
-        .map_err(|source| Problem::Read {
-            path: path.clone(),
-            source,
-        })?;
-    if text.len() as u64 > history::LARGEST {
-        return Err(Problem::TooLarge(path).into());
-    }
+    let text = history::read_all(io::stdin(), Path::new("standard input"))?;
     if check.numbered {
         return check_list(check, &text);
     }

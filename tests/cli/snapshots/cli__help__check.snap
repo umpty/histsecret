@@ -11,12 +11,23 @@ Options:
                            [possible values: bash, zsh, fish, powershell, ash,
                            psql, mysql, mariadb, sqlite, redis, python, node,
                            less]
-  -q, --quiet              Say nothing
+      --numbered           Read what history of bash prints and print the
+                           numbers of the commands
+      --saved-in <FILE>    Say for each number whether this history has the
+                           command already
+      --remove             Remove the commands from that history
+  -q, --quiet              Say nothing on the standard error
   -h, --help               Print help
 
 Reads one command from the standard input and says whether it has a secret in
 it.
 The secret is not shown. histsecret guard uses this for every command.
 
-Example:
+With --numbered it reads several commands, as bash lists them with a date that
+is only the byte 0x1f, and prints the numbers of those with a secret, the last
+one first. After a number comes "saved" when --saved-in names a history that has
+the command. --remove takes the newest line with each of them out of it.
+
+Examples:
   histsecret check < command.txt
+  HISTTIMEFORMAT=$'\x1f' history 9 | histsecret check --numbered

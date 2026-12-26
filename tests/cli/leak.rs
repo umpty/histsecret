@@ -5,7 +5,11 @@ use proptest::prelude::*;
 use crate::common::{Home, Run};
 
 /// Commands with `<S>` where a secret stands, with how it has to be quoted.
-const PLACES: [&str; 19] = [
+const PLACES: [&str; 23] = [
+    "echo \"wifi password: <S>\" >> notes",
+    "ssh h 'echo \"passphrase = <S>\"'",
+    "terraform apply -var='db_password=<S>'",
+    "(echo '<S>'; echo '<S>') | passwd bob",
     "curl -d 'user=a&password=<S>&page=2' https://api.corp.io",
     "curl 'https://api.corp.io/a?api_key=<S>'",
     "mount -o 'username=a,password=<S>' //nas/a /mnt",
@@ -46,10 +50,14 @@ proptest! {
 
     #[test]
     fn no_part_of_a_secret_is_ever_written(
-        secret in "[A-Z][a-z]{3}[!#%+=.~^:,&;*?()/|@_-]{0,3}[A-Za-z0-9!#%+=.~^:,&;*?()/|@_-]{4,24}[0-9]",
+        secret in "[QXZ][jvxz]{3}[!#%+=.~^:,&;*?()/|@_-]{0,3}[A-Za-z0-9!#%+=.~^:,&;*?()/|@_-]{4,24}[0-9]",
+        other in "( [jvxz]{4,8}){0,2}",
         place in prop::sample::select(&PLACES[..]),
         way in prop::sample::select(&["remove", "mask"][..]),
     ) {
+        // Only a place that ends with its quote says that a space belongs to it.
+        let other = if place.contains(": <S>\"") || place.contains("'<S>'") { other } else { String::new() };
+        let secret = secret + &other;
         let command = place.replace("<S>", &secret);
         let fish = command.replace('\\', "\\\\");
         let home = Home::with(&[
@@ -72,11 +80,18 @@ proptest! {
         for run in &runs {
             assert_hidden(run, &secret, place);
         }
-        prop_assert_eq!(runs[0].code, Some(1), "{}: {}", command, runs[0].stdout);
+        // A value that could be a name or a word is only possibly a secret.
+        let found: Vec<serde_json::Value> =
+            runs[1].stdout.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+        prop_assert_eq!(found.len(), 3, "{}: {}", command, runs[1].stdout);
+        let is_certain = found.iter().any(|line| line["certain"] == true);
+        prop_assert_eq!(runs[0].code, Some(i32::from(is_certain)), "{}: {}", command, runs[0].stdout);
         prop_assert_eq!(runs[5].code, Some(0), "{}: {:?} {:?}", command, runs[4], runs[5]);
         for name in home.names() {
             let left = home.text(&name);
-            prop_assert!(!left.contains(&secret), "{}: {}", name, left);
+            for word in secret.split(' ').filter(|word| !place.contains(word)) {
+                prop_assert!(!left.contains(word), "{}: {}", name, left);
+            }
         }
     }
 }

@@ -22,6 +22,16 @@ certain secret out of the history file. Put this line at the end of them:
   powershell  histsecret guard powershell | Out-String | Invoke-Expression
                                                      in $PROFILE
 
-In zsh, fish and PowerShell the command can still be called back in the same
-session. bash forgets it when it has ended, so a bash that is closed while the
-command runs saves it. fish can do this from version 4.0.
+In fish and PowerShell the command can still be called back in the same session,
+in zsh until the next one. fish can do this from version 4.0.
+
+bash cannot refuse a command. It is taken out of the list when the prompt comes
+back, so these cannot be prevented:
+  A bash that is closed while the command runs saves it.
+  Settings that run history -a before the command, such as a DEBUG trap, save
+  it. The guard takes it out of the file again afterwards, and then bash reads
+  the whole history file again.
+  With erasedups in HISTCONTROL and several lines pasted at once, only the last
+  one is looked at when they repeat the command before them.
+Before version 5.1 of bash, what follows the guard in PROMPT_COMMAND does not
+see PIPESTATUS.

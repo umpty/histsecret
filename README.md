@@ -64,23 +64,24 @@ One line at the end of the settings of the shell. A command with a certain secre
 | fish 4.0 or later | `histsecret guard fish \| source` | `~/.config/fish/config.fish` |
 | PowerShell | `histsecret guard powershell \| Out-String \| Invoke-Expression` | `$PROFILE` |
 
-bash has no way to refuse a command beforehand. It is taken out when it has ended, so a bash that is closed while the command runs still saves it.
+bash has no way to refuse a command beforehand. It is taken out when the prompt comes back, so a bash that is closed while the command runs still saves it. Settings that run `history -a` before a command, such as a `DEBUG` trap, write it to the file, and the guard takes it out again afterwards. `histsecret help guard` names the other limits.
 
 ### What it reads
 
 | Program | Where |
 |---|---|
-| bash, zsh, ash | The usual names, `HISTFILE` in the environment and in the settings of the shell, and the sessions of the macOS terminal |
+| bash, zsh, ash | The usual names, `HISTFILE` in the environment and in the settings of the shell with the files that they source, and the sessions of the macOS terminal |
 | fish, PowerShell | Every history in the directory of the program |
 | psql, mysql, mariadb, sqlite, redis-cli, valkey-cli, python, node, less | The usual name, or the variable of the program, such as `PSQL_HISTORY` |
 
-Copies next to a history count too, such as `.bash_history.old`. Any other file can be named, with `--program` when its name does not say what wrote it. The histories of atuin, nushell, ksh, tcsh, ipython and a few others are named as not checked when they are there.
+Copies next to a history count too, such as `.bash_history.old`. Any other file can be named, with `--program` when its name does not say what wrote it. The histories that were read are named. The settings of the shells are read and never run, so a line such as `HISTFILE=$(date +%F)` is not understood: it is named, and the exit code is 3, as it is when there is no history at all. The histories of atuin, nushell, ksh, tcsh, ipython and a few others are named as not checked when they are there.
 
 ### After removing
 
 - **Replace the secret first.** It can still be in backups, snapshots, synchronized copies, what a terminal has on its screen and the unused space of the disk, and somebody can have read it.
-- **Shells that are open remember it.** They are named, with the command that makes them forget: `history -c; history -r` in bash. Commands that a shell has not saved yet cannot be found in the file, so save them first, with `history -a` in bash or `fc -AI` in zsh.
+- **Shells that are open remember it.** They are named, with the command that makes them forget: `history -c; history -r` in bash. An open bash or zsh can write what it remembers back with some settings, so `remove` exits with 1 then. Commands that a shell has not saved yet cannot be found in the file, so save them first, with `history -a` in bash or `fc -AI` in zsh.
 - **python, node, redis-cli, psql, mysql, mariadb, sqlite and less** write their history back from memory. When one is open, `remove` says so and exits with 1. Close it and run it again.
+- When a program that locks nothing replaces the history by another file in the moment before `remove` does, what it added is lost.
 - No copy of the old history is kept, because it would have the secrets. The new content is compared with the old one before it takes its place: when any other command would change, nothing is changed.
 
 ### How sure it is

@@ -35,9 +35,78 @@ fn a_clean_history_exits_with_zero() {
     let home = Home::with(&[(".bash_history", "ls\ncd\n")]);
     let run = home.run(&["find", "--quiet"]);
     assert_eq!((run.code, run.stdout.as_str()), (Some(0), ""));
-    let run = Home::new().run(&["find"]);
-    assert_eq!((run.code, run.stdout.as_str()), (Some(0), ""));
-    assert!(run.stderr.contains("in 0 histories"), "{}", run.stderr);
+}
+
+#[test]
+fn says_which_histories_were_read_and_when_there_were_none() {
+    for command in [&["find"][..], &["find", "--quiet"], &["remove", "--yes"]] {
+        let run = Home::new().run(command);
+        assert_eq!((run.code, run.stdout.as_str()), (Some(3), ""));
+        assert!(run.stderr.contains("found no history"), "{}", run.stderr);
+    }
+    let home = Home::with(&[(".bash_history", "ls\n"), (".lesshst", "")]);
+    let run = home.run(&["find"]);
+    let read = format!(
+        "histsecret: read {}, {}\n",
+        home.path(".bash_history").display(),
+        home.path(".lesshst").display()
+    );
+    assert!(run.stderr.contains(&read), "{}", run.stderr);
+    assert_eq!(home.run(&["find", "--quiet"]).stderr, "");
+}
+
+#[test]
+fn follows_the_settings_to_where_the_shell_writes() {
+    for (name, settings, history) in [
+        (".zshenv", "ZDOTDIR=~/z\n", "z/own"),
+        (".zshenv", "export ZDOTDIR=\"$HOME/z\"\n", "z/own"),
+        (".zshrc", "source ~/z/more\n", "z/own"),
+        (".zshrc", ": \"${HISTFILE:=$HOME/z/own}\"\n", "z/own"),
+        (".bashrc", "for f in ~/z/*.sh; do . \"$f\"; done\n", "z/own"),
+        (".bash_profile", ". ~/z/more\n", "z/own"),
+    ] {
+        let line = format!("export TOKEN={}\n", secret(1));
+        let home = Home::with(&[
+            (name, settings),
+            ("z/.zshrc", "HISTFILE=$ZDOTDIR/own\n"),
+            ("z/more", "HISTFILE=~/z/own\n"),
+            ("z/a.sh", "HISTFILE=~/z/own\n"),
+            (history, &line),
+        ]);
+        let run = home.run(&["find"]);
+        assert_eq!(run.code, Some(1), "{settings} {}", run.stderr);
+        assert!(run.stdout.contains("/z/own ("), "{}", run.stdout);
+    }
+}
+
+#[test]
+fn a_history_that_is_not_known_is_no_success() {
+    let home = Home::with(&[
+        (".zshrc", "HISTFILE=$(date +%F)\n"),
+        (".bash_history", "ls\n"),
+    ]);
+    let run = home.run(&["find"]);
+    assert_eq!(run.code, Some(3));
+    assert!(run.stderr.contains("line 1 of"), "{}", run.stderr);
+}
+
+#[test]
+fn names_histories_it_cannot_read_in_other_directories() {
+    let home = Home::with(&[
+        ("data/atuin/history.db", "x"),
+        (".zshenv", "XDG_CONFIG_HOME=~/settings\n"),
+        ("settings/nushell/history.txt", "x"),
+        (".bash_history", "ls\n"),
+    ]);
+    let mut command = home.command(&["find"]);
+    let output = command
+        .env("XDG_DATA_HOME", home.path("data"))
+        .output()
+        .unwrap();
+    let notes = String::from_utf8(output.stderr).unwrap();
+    for program in ["the history of atuin", "the history of nushell"] {
+        assert!(notes.contains(program), "{notes}");
+    }
 }
 
 #[test]
