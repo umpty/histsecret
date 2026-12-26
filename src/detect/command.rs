@@ -3,7 +3,7 @@
 mod places;
 mod start;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::OnceLock;
 
@@ -46,9 +46,10 @@ enum Part {
     Login(u8),
 }
 
-pub(super) fn find(commands: &[Command], found: &mut Vec<Found>) {
+/// `patterns` has what `patterns` below says about each of the commands.
+pub(super) fn find(commands: &[Command], patterns: &[Vec<bool>], found: &mut Vec<Found>) {
     for (at, command) in commands.iter().enumerate() {
-        options(command, found);
+        options(command, &patterns[at], found);
         settings(command, found);
         let starts = start::starts(&command.words);
         for start in &starts {
@@ -110,6 +111,12 @@ const TEXTS: &str = "pr mr issue issues release gist discussion repo workflow ru
 /// Options that take a pattern or a condition in every program.
 const CONDITIONS: &str = "--grep --filter --filter-pattern --query --search --pattern --regexp --regex --match --include --exclude --jq --jsonpath --format --template --grep-invert --filter-expression --where";
 
+fn takes_a_pattern(name: &[u8]) -> bool {
+    static NAMES: OnceLock<HashSet<&[u8]>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| PATTERNS.split(' ').map(str::as_bytes).collect());
+    names.contains(name)
+}
+
 /// For every word whether it belongs to a program or an option that takes a
 /// pattern.
 pub(super) fn patterns(words: &[Word]) -> Vec<bool> {
@@ -123,13 +130,16 @@ pub(super) fn patterns(words: &[Word]) -> Vec<bool> {
             };
             words[start + 1..].iter().find(is_verb)
         };
-        let is_one = is_one_of(name, PATTERNS)
+        let is_one = takes_a_pattern(name)
             || (name == b"git" && first().is_some_and(|verb| is_one_of(&verb.bytes, GIT)))
             || (is_one_of(name, TRACKERS)
                 && first().is_some_and(|verb| is_one_of(&verb.bytes, TEXTS)));
         is_pattern[start + 1..].fill(is_one);
     }
     for (at, word) in words.iter().enumerate() {
+        if !word.bytes.starts_with(b"--") {
+            continue;
+        }
         let length = word.bytes.iter().position(|byte| *byte == b'=');
         if is_one_of(
             &word.bytes[..length.unwrap_or(word.bytes.len())],
@@ -425,9 +435,13 @@ fn add(word: &Word, range: &Range<usize>, kind: Kind, found: &mut Vec<Found>) {
 }
 
 /// `--password secret` and `--token=secret` of any program.
-fn options(command: &Command, found: &mut Vec<Found>) {
-    let patterns = patterns(&command.words);
-    let mut words = command.words.iter().zip(patterns).skip(1).peekable();
+fn options(command: &Command, patterns: &[bool], found: &mut Vec<Found>) {
+    let mut words = command
+        .words
+        .iter()
+        .zip(patterns.iter().copied())
+        .skip(1)
+        .peekable();
     while let Some((word, is_pattern)) = words.next() {
         let Some((option, dashes)) = option(&word.bytes) else {
             continue;
@@ -536,6 +550,12 @@ fn settings(command: &Command, found: &mut Vec<Found>) {
 /// `echo secret | program` and `program <<< secret`.
 fn input(commands: &[Command], at: usize, found: &mut Vec<Found>) {
     let command = &commands[at];
+    let is_fed = at
+        .checked_sub(1)
+        .is_some_and(|before| commands[before].is_piped);
+    if !is_fed && command.input.is_none() {
+        return;
+    }
     let Some(kind) = reads_secret(command) else {
         return;
     };
@@ -602,6 +622,15 @@ pub(super) fn printed(command: &Command) -> Vec<Word> {
 /// session.
 fn cookies(command: &Command, found: &mut Vec<Found>) {
     let words = &command.words;
+    let may_have_one = |word: &Word| {
+        matches!(
+            word.bytes[..],
+            [b'-', b'b'] | [b'-', b'-', b'c', ..] | [b'C' | b'c', ..]
+        )
+    };
+    if !words.iter().any(may_have_one) {
+        return;
+    }
     let is_curl = start::starts(words)
         .iter()
         .any(|at| base_name(&words[*at].bytes) == b"curl");

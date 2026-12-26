@@ -202,7 +202,9 @@ fn code(text: &[u8], found: &mut Vec<Found>) {
 
 fn shell(text: &[u8], language: Language, depth: usize, found: &mut Vec<Found>) {
     let line = words::split(text, language);
-    command::find(&line.commands, found);
+    let words = line.commands.iter().map(|command| &command.words);
+    let patterns: Vec<Vec<bool>> = words.map(|words| command::patterns(words)).collect();
+    command::find(&line.commands, &patterns, found);
     for part in &line.prose {
         within(
             &text[part.clone()],
@@ -224,9 +226,8 @@ fn shell(text: &[u8], language: Language, depth: usize, found: &mut Vec<Found>) 
             );
         }
     }
-    for command in &line.commands {
+    for (command, patterns) in line.commands.iter().zip(&patterns) {
         let places = places(&command.words, depth);
-        let patterns = command::patterns(&command.words);
         for output in command::printed(command) {
             printed(text, &output, found);
         }
