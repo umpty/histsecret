@@ -1,0 +1,51 @@
+---
+source: tests/cli/help.rs
+expression: "String::from_utf8(output.stdout).unwrap()"
+---
+Remove the commands with a secret in them, or only the secrets
+
+Usage: histsecret remove [OPTIONS] [FILE]...
+
+Arguments:
+  [FILE]...  Histories to read instead of those of this user. - is the standard
+             input
+
+Options:
+      --program <PROGRAM>  The program that wrote the files, when their names do
+                           not say so [possible values: bash, zsh, fish,
+                           powershell, ash, psql, mysql, mariadb, sqlite, redis,
+                           python, node, less]
+      --json               Print one JSON object for each command
+  -q, --quiet              Leave out what is only possibly a secret, and the
+                           summary
+      --possible           Also remove what is only possibly a secret
+      --mask               Keep the command and write REDACTED instead of the
+                           secret
+      --dry-run            Show what would be removed and change nothing
+  -y, --yes                Remove without asking
+  -h, --help               Print help
+
+Removes every command with a secret from the histories that find reads, after
+asking. What is only possibly a secret stays, unless --possible is given. With
+--mask the command stays and REDACTED takes the place of the secret.
+
+No copy of the old history is kept, because it would have the secrets. Every
+other command stays as it is, with its date. The new version replaces the old
+one in one step, under the locks that the shells use, and what a shell appends
+at
+that moment is added to it. A link stays a link.
+
+A removed secret is not safe again. It can still be in backups, snapshots,
+synchronized copies, the memory of open programs and the unused space of the
+disk, and others can have read it. Replace it, then remove it.
+
+Programs that are open are named, with what makes them forget. python, node,
+redis-cli, psql, mysql, mariadb, sqlite and less write their whole history back
+from memory, so close them first.
+
+With --json every line is one command as in find, with one more field:
+  action    removed or masked, with --dry-run would_remove or would_mask
+
+Examples:
+  histsecret remove --dry-run
+  histsecret remove --mask --yes ~/old/.zsh_history
