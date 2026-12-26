@@ -97,6 +97,10 @@ Commands reported, in public collections that have next to no secrets:
 
 The 2 and most of the 25 are examples in the place of a password. The 16 are real passwords and keys of that course, and most of the 199 are keys that were pasted as a command. In the [test commands of histclean](https://github.com/mk24x7/histclean), another tool of this kind, 41 have a secret: histsecret finds 37 of them, 1 as only possible, and shellclear 33. `make accuracy` repeats the first table.
 
+### Speed
+
+On an Apple M4 Max, in a Linux container with 2 processors: `find` reads a history of 100,000 commands in 0.35 s and with 23 MB of memory, and the guard adds less than 2 ms to a command. On macOS, while the machine was busy with other work, it was 0.7 s and 4 ms, with single commands up to 20 ms.
+
 ## Development
 
 ```sh
