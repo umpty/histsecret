@@ -8,6 +8,7 @@ pub mod format;
 pub mod guard;
 pub mod history;
 pub mod mask;
+pub mod numbered;
 pub mod open;
 pub mod problem;
 pub mod program;

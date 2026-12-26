@@ -1,13 +1,15 @@
 //! `find` and `check`, which change nothing.
 
+use std::fmt::Write;
 use std::io::{self, Read};
 use std::path::PathBuf;
 
 use super::list::List;
 use super::load::load;
-use super::{Check, FOUND, Failure, Find, complain, count};
+use super::{Check, FOUND, Failure, Find, complain, count, print};
 use crate::detect;
 use crate::history::{self, Suspect};
+use crate::numbered;
 use crate::problem::{Note, Problem};
 
 pub(super) fn run_find(find: &Find) -> Result<u8, Failure> {
@@ -58,18 +60,52 @@ pub(super) fn run_check(check: &Check) -> Result<u8, Failure> {
     if text.len() as u64 > history::LARGEST {
         return Err(Problem::TooLarge(path).into());
     }
-    let secrets = detect::secrets(&text, check.program.language());
-    let mut titles: Vec<&str> = secrets
-        .iter()
-        .filter(|secret| secret.is_certain)
-        .map(|secret| secret.kind.title)
-        .collect();
-    titles.dedup();
+    if check.numbered {
+        return check_list(check, &text);
+    }
+    let titles = numbered::titles(&detect::secrets(&text, check.program.language()));
     if titles.is_empty() {
         return Ok(0);
     }
-    if !check.quiet {
-        complain(&format!("secret in this command: {}", titles.join(", ")));
-    }
+    tell(check, "this command", &titles);
     Ok(FOUND)
+}
+
+/// Prints the numbers of the commands with a secret in the list of a shell.
+fn check_list(check: &Check, list: &[u8]) -> Result<u8, Failure> {
+    let suspects = numbered::suspects(list, check.program);
+    if suspects.is_empty() {
+        return Ok(0);
+    }
+    let saved = match &check.saved_in {
+        Some(path) if path.is_file() => history::read(path)?,
+        _ => Vec::new(),
+    };
+    let mut numbers = String::new();
+    for suspect in &suspects {
+        let saved = ["", " saved"][usize::from(numbered::is_saved(&saved, suspect))];
+        let _ = writeln!(numbers, "{}{saved}", suspect.number);
+    }
+    if let Some(path) = check.saved_in.as_ref().filter(|_| check.remove) {
+        numbered::take_out(path, check.program, &suspects).map_err(|source| Problem::Change {
+            path: path.clone(),
+            source,
+        })?;
+    }
+    let mut titles: Vec<&str> = suspects
+        .iter()
+        .rev()
+        .flat_map(|suspect| suspect.titles.iter().copied())
+        .collect();
+    titles.dedup();
+    let what = ["these commands", "this command"][usize::from(suspects.len() == 1)];
+    tell(check, what, &titles);
+    print(numbers.as_bytes())?;
+    Ok(FOUND)
+}
+
+fn tell(check: &Check, what: &str, titles: &[&str]) {
+    if !check.quiet {
+        complain(&format!("secret in {what}: {}", titles.join(", ")));
+    }
 }

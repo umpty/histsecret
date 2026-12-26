@@ -95,7 +95,16 @@ struct Check {
     /// The program that the command is for
     #[arg(long, value_enum, default_value = "bash")]
     program: Program,
-    /// Say nothing
+    /// Read what history of bash prints and print the numbers of the commands
+    #[arg(long)]
+    numbered: bool,
+    /// Say for each number whether this history has the command already
+    #[arg(long, value_name = "FILE", requires = "numbered")]
+    saved_in: Option<PathBuf>,
+    /// Remove the commands from that history
+    #[arg(long, requires = "saved_in")]
+    remove: bool,
+    /// Say nothing on the standard error
     #[arg(long, short)]
     quiet: bool,
 }
