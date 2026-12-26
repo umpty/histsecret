@@ -525,7 +525,7 @@ mod tests {
             ("a.sh.sh", "*.sh", true),
             ("a.sh", "*.zsh", false),
             (".a", "*", false),
-            ("abcabd", "a*abd", true),
+            ("1.2.21.3", "1*.2*.3", true),
         ] {
             assert_eq!(
                 fits(name.as_bytes(), pattern.as_bytes()),

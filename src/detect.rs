@@ -174,6 +174,17 @@ fn shell(text: &[u8], language: Language, depth: usize, found: &mut Vec<Found>) 
                 pair::find(text, Place::Word, ExactSizeIterator::len, found);
             },
         );
+        // Commands are kept for later with a # before them.
+        let marks = text[part.clone()].iter().take_while(|byte| **byte == b'#');
+        let start = part.start + marks.count();
+        if start > part.start && depth < DEEPEST {
+            within(
+                &text[start..part.end],
+                |range| start + range.start..start + range.end,
+                found,
+                |text, found| shell(text, language, depth + 1, found),
+            );
+        }
     }
     for command in &line.commands {
         let places = places(&command.words, depth);

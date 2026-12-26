@@ -6,7 +6,7 @@ use crate::words::Word;
 
 /// Programs that start the one in their arguments, with their options that take
 /// a value.
-const WRAPPERS: [(&str, &str); 25] = [
+const WRAPPERS: [(&str, &str); 43] = [
     (
         "sudo",
         "-u -g -h -p -C -r -t -D -R -T --user --group --host --prompt --chdir",
@@ -38,14 +38,36 @@ const WRAPPERS: [(&str, &str); 25] = [
     ("winpty", ""),
     ("rlwrap", "-a -f -H -s"),
     ("faketime", ""),
+    // The program does not run here, and what it would have been given is saved.
+    (":", ""),
+    ("sshpass", "-p -f -d -P"),
+    ("proxychains", "-f"),
+    ("proxychains4", "-f"),
+    ("torsocks", "-u -p"),
+    ("torify", ""),
+    ("ltrace", "-e -o -p -s -u -n"),
+    ("valgrind", ""),
+    ("flock", "-w -E"),
+    ("busybox", ""),
+    ("numactl", ""),
+    ("systemd-run", "-p -u -t --unit --property"),
+    ("systemd-inhibit", ""),
+    ("firejail", ""),
+    ("gosu", ""),
+    ("su-exec", ""),
+    ("pkexec", "--user"),
+    ("parallel", "-j -S --jobs"),
 ];
 
 /// How many arguments a wrapper has before the program.
-const FIRST_ARGUMENTS: [(&str, usize); 4] = [
+const FIRST_ARGUMENTS: [(&str, usize); 7] = [
     ("timeout", 1),
     ("taskset", 1),
     ("chroot", 1),
     ("faketime", 1),
+    ("flock", 1),
+    ("gosu", 1),
+    ("su-exec", 1),
 ];
 
 const CONTAINERS: [&str; 9] = [
@@ -101,6 +123,12 @@ pub(super) fn starts(words: &[Word]) -> Vec<usize> {
     let mut found = Vec::new();
     look(words, 0, &mut found);
     found
+}
+
+/// Whether the program may start others in a way that is not known here.
+pub(super) fn may_start(word: &Word) -> bool {
+    let name = base_name(&word.bytes);
+    !CONTAINERS.iter().any(|known| known.as_bytes() == name)
 }
 
 fn look(words: &[Word], from: usize, found: &mut Vec<usize>) {
@@ -258,6 +286,8 @@ mod tests {
             ("xargs -n1 -I x curl -u a", vec!["xargs", "curl"]),
             ("op run --env-file=x -- mysql -p", vec!["op", "mysql"]),
             ("apt install mysql -y", vec!["apt"]),
+            ("flock -w 5 /l mysql -p", vec!["flock", "mysql"]),
+            (": curl -u a", vec![":", "curl"]),
             ("A=b", vec![]),
         ] {
             let line = split(text.as_bytes(), Shell);

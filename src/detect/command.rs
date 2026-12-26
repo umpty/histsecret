@@ -42,17 +42,34 @@ pub(super) fn find(commands: &[Command], found: &mut Vec<Found>) {
     for (at, command) in commands.iter().enumerate() {
         options(command, found);
         settings(command, found);
-        for start in start::starts(&command.words) {
-            let words = &command.words[start + 1..];
-            for program in programs(base_name(&command.words[start].bytes)) {
-                for place in program.places.split(' ') {
-                    look(place, words, program, found);
-                }
+        let starts = start::starts(&command.words);
+        for start in &starts {
+            program(&command.words, *start, found);
+        }
+        if let Some(last) = starts.last()
+            && start::may_start(&command.words[*last])
+        {
+            let mut possible = Vec::new();
+            for at in last + 1..command.words.len() {
+                program(&command.words, at, &mut possible);
             }
+            possible.retain(|secret| secret.is_certain);
+            found.extend(possible.into_iter().map(|secret| Found {
+                is_certain: false,
+                ..secret
+            }));
         }
         cookies(command, found);
         expect(commands, at, found);
         input(commands, at, found);
+    }
+}
+
+fn program(words: &[Word], start: usize, found: &mut Vec<Found>) {
+    for program in programs(base_name(&words[start].bytes)) {
+        for place in program.places.split(' ') {
+            look(place, &words[start + 1..], program, found);
+        }
     }
 }
 

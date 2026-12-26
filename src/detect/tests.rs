@@ -12,6 +12,10 @@ const SECRETS: &[(Language, &str)] = &[
         "mysqldump --user=root --password=<S> shop > dump.sql",
     ),
     (Shell, "docker exec -it db mysql -uroot -p<S>"),
+    (Shell, ": mysql -uroot -p<S>"),
+    (Shell, "#mysql -uroot -p<S>"),
+    (Shell, "ls # curl -u me:<S> https://api.corp.io"),
+    (Shell, "sshpass -f file ssh web 'mysql -uroot -p<S>'"),
     (
         Shell,
         "docker run -e MYSQL_ROOT_PASSWORD=<S> -p 3306:3306 mysql",
@@ -343,6 +347,11 @@ const HARMLESS: &[(Language, &str)] = &[
     (Shell, "az keyvault secret show --name db2 --vault-name kv1"),
     (Shell, "az storage account keys list -n store1 -g rg2"),
     (Shell, "passwd bob"),
+    (Shell, "systemd-cryptenroll --password path/to/luks2_disk"),
+    (
+        Shell,
+        "kubeadm join a:1 --token <token> <host>:<port> --discovery-token-ca-cert-hash sha256:<hash>",
+    ),
     (Shell, "ls | passwd bob"),
     (Shell, "git commit -m 'Rotate the token: see SEC-12b'"),
     (Shell, "token: refresh"),
@@ -392,6 +401,16 @@ fn finds_all_of_every_secret() {
         );
         assert_eq!(found.len(), 1, "{command}: {found:?}");
     }
+}
+
+/// A program that is not known can start the one in its arguments, or only name
+/// it.
+#[test]
+fn a_program_after_an_unknown_one_is_possible() {
+    let found = secrets(b"runner mysql -uroot -pTr0ub4dor", Shell);
+    assert_eq!(found.len(), 1);
+    assert!(!found[0].is_certain);
+    assert_eq!(secrets(b"brew install mysql -p", Shell), []);
 }
 
 #[test]

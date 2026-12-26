@@ -133,6 +133,7 @@ pub(super) fn classify(value: &[u8], literal: usize) -> Class {
         || is_ports(value)
         || is_mount(value)
         || is_lookup(value)
+        || is_digest(value)
         || is_reference(value);
     if is_placeholder {
         return Class::Nothing;
@@ -205,6 +206,24 @@ fn is_variable_name(value: &[u8]) -> bool {
         && ["PASS", "SECRET", "TOKEN", "KEY", "PWD"]
             .iter()
             .any(|part| crate::format::find(value, part.as_bytes()).is_some())
+}
+
+/// `path/to/disk2`, which a password with one slash is not taken for.
+fn is_relative_path(value: &[u8]) -> bool {
+    let is_name = |part: &[u8]| {
+        part.first().is_some_and(u8::is_ascii_lowercase)
+            && part.iter().all(|byte| {
+                byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"_.-".contains(byte)
+            })
+    };
+    value.split(|byte| *byte == b'/').count() > 2 && value.split(|byte| *byte == b'/').all(is_name)
+}
+
+/// `sha256:...`, which identifies something public.
+fn is_digest(value: &[u8]) -> bool {
+    [&b"sha1:"[..], b"sha256:", b"sha384:", b"sha512:"]
+        .iter()
+        .any(|start| value.starts_with(start))
 }
 
 fn is_path(value: &[u8]) -> bool {
@@ -287,6 +306,7 @@ pub(super) fn is_random(value: &[u8]) -> bool {
         && value.iter().any(u8::is_ascii_alphabetic)
         && is_varied(value)
         && changes(value) * 4 >= value.len()
+        && !is_relative_path(value)
 }
 
 /// How often digits, small and capital letters follow each other.
@@ -316,6 +336,9 @@ pub(super) fn is_varied(value: &[u8]) -> bool {
 /// Letters and digits in one part, small and capital letters without an order, or
 /// signs that names do not have.
 fn is_mixed(value: &[u8]) -> bool {
+    if is_relative_path(value) {
+        return false;
+    }
     if value
         .iter()
         .any(|byte| !byte.is_ascii_alphanumeric() && !b"-_./:,= ".contains(byte))
