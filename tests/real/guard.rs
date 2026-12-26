@@ -49,7 +49,7 @@ const GUARDED: [Guarded; 7] = [
         name: "zsh",
         open: "zsh -d -i",
         settings: ".zshrc",
-        content: "PATH=<P>:$PATH\nHISTFILE=~/.zsh_history HISTSIZE=100 SAVEHIST=100\nsetopt share_history ksh_arrays sh_word_split\neval \"$(histsecret guard zsh)\"\n",
+        content: "PATH=<P>:$PATH\nHISTFILE=~/.zsh_history HISTSIZE=100 SAVEHIST=100\nsetopt share_history ksh_arrays sh_word_split\nalias print=false\neval \"$(histsecret guard zsh)\"\n",
         history: ".zsh_history",
         marker: shell_marker,
     },

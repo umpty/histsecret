@@ -8,7 +8,7 @@ else
     end
     function _histsecret_check
         command --query histsecret; or return 0
-        printf '%s' $argv[1] | command histsecret check --program fish
+        builtin printf '%s' $argv[1] | command histsecret check --program fish
         test $status -ne 1
     end
     function fish_should_add_to_history

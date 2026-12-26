@@ -23,7 +23,8 @@ certain secret out of the history file. Put this line at the end of them:
                                                      in $PROFILE
 
 In fish and PowerShell the command can still be called back in the same session,
-in zsh until the next one. fish can do this from version 4.0.
+in zsh until the next one. fish can do this from version 4.0. A zshaddhistory of
+your own that saves the command itself, with print -s, still saves it.
 
 bash cannot refuse a command. It is taken out of the list when the prompt comes
 back, so these cannot be prevented:
