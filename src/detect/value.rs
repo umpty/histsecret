@@ -12,7 +12,8 @@ pub(super) enum Class {
     Strong,
 }
 
-const WEAK: [&str; 49] = [
+const WEAK: [&str; 50] = [
+    "community",
     "public",
     "private",
     "123",

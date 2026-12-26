@@ -93,10 +93,17 @@ Commands reported, in public collections that have next to no secrets:
 | Collection | Commands | histsecret, certain | histsecret, possible | shellclear 0.3.4 | gitleaks 8.30.1 |
 |---|---|---|---|---|---|
 | [nl2bash](https://github.com/TellinaTool/nl2bash) | 12,607 | 2 | 9 | 13 | 1 |
-| [tldr pages](https://github.com/tldr-pages/tldr) for Linux and macOS | 32,374 | 25 | 137 | 89 | 1 |
-| [Students of a security course](https://zenodo.org/records/8136017) | 21,094 | 16 | 199 | 9 | 8 |
+| [tldr pages](https://github.com/tldr-pages/tldr) for Linux and macOS | 32,374 | 22 | 172 | 89 | 1 |
+| [Students of a security course](https://zenodo.org/records/8136017) | 21,094 | 18 | 199 | 9 | 8 |
+| Examples in the [help of aws](https://github.com/aws/aws-cli) | 7,355 | 9 | 15 | 17 | 2 |
+| Examples in the [help of az](https://github.com/Azure/azure-cli) | 6,648 | 103 | 71 | 30 | 0 |
+| [Documents of Docker](https://github.com/docker/docs) | 2,258 | 22 | 5 | 28 | 2 |
+| [Google Cloud solutions](https://github.com/GoogleCloudPlatform/professional-services) | 3,471 | 2 | 6 | 6 | 2 |
+| [Documents of Helm](https://github.com/helm/helm-www) | 291 | 0 | 2 | 1 | 0 |
+| [Documents of Kubernetes](https://github.com/kubernetes/website) | 4,279 | 24 | 14 | 28 | 12 |
+| [Documents of Terraform](https://github.com/hashicorp/web-unified-docs) | 928 | 0 | 3 | 10 | 1 |
 
-The 2 and most of the 25 are examples in the place of a password. The 16 are real passwords and keys of that course, and most of the 199 are keys that were pasted as a command. In the [test commands of histclean](https://github.com/mk24x7/histclean), another tool of this kind, 41 have a secret. With random letters where they say EXAMPLE, histsecret is certain of 37 of them and finds 1 possible, and shellclear finds 33. `make accuracy` repeats the first table.
+The certain ones are made up passwords, keys and tokens in the place of real ones, as in `docker swarm join --token`, and 98 of the 103 of az are such account keys and connection strings. The 18 are real passwords and keys of that course, and most of the 199 are keys that were pasted as a command. In the [test commands of histclean](https://github.com/mk24x7/histclean), another tool of this kind, 41 have a secret. With random letters where they say EXAMPLE, histsecret is certain of 35 of them and finds 3 possible, and shellclear finds 33. `make accuracy` repeats the first table.
 
 ### Speed
 

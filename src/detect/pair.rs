@@ -45,13 +45,24 @@ pub(super) enum Place {
     Code,
 }
 
+/// Variables that a program takes its password from, whatever it looks like.
+fn is_read_by_a_program(name: &[u8]) -> bool {
+    [
+        &b"PGPASSWORD"[..],
+        b"MYSQL_PWD",
+        b"SSHPASS",
+        b"REDISCLI_AUTH",
+    ]
+    .contains(&name)
+}
+
 /// Whether a value beside such a name is certainly a secret, or possibly one, or
 /// nothing.
 fn judge(name: &[u8], value: &[u8], literal: usize, hint: Hint) -> Option<bool> {
     const SHORTEST: usize = 4;
     let class = value::classify(value, literal);
     let is_certain = hint == Hint::Clear
-        && class == Class::Strong
+        && (class == Class::Strong || (class == Class::Plain && is_read_by_a_program(name)))
         && !(name.to_ascii_lowercase().ends_with(b"secret") && value::is_resource(value));
     let is_possible = match hint {
         Hint::Clear => value.len() >= SHORTEST,

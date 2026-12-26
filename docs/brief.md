@@ -31,7 +31,7 @@ shellclear in Go, PassDetective, gitleaks and trufflehog were run in a container
 
 ## What makes this one worth using
 
-1. It reads thirteen kinds of history, also those of psql, mysql, redis-cli, sqlite, python, node and less, and finds secrets by their place on the command line of 132 programs.
+1. It reads thirteen kinds of history, also those of psql, mysql, redis-cli, sqlite, python, node and less, and finds secrets by their place on the command line of 169 programs.
 2. It leaves nothing behind: no part of a secret in the output and no copy with the secrets. What can bring them back is named: programs that are open, by name and with the command that makes them forget.
 3. It keeps new ones out, in bash, zsh, fish and PowerShell.
 4. What it does to a file is checked against the real programs, in several versions.
@@ -64,7 +64,7 @@ One command installs and updates it on Linux and macOS, with the umpty installer
 | `check` on one command, 99th percentile of 200 runs, which is what the guard adds to every command | under 50 ms | `benches/budgets.rs` |
 | `find` on a zsh history of 100,000 commands | under 1 s | `benches/budgets.rs` |
 | Resident memory of that | under 150 MB | `benches/budgets.rs` |
-| Harmless commands reported as certain, in the 12,607 commands of nl2bash and those of the tldr pages | under 1 in 1000 | `tests/accuracy.sh` |
+| Harmless commands reported as certain, in the 12,607 commands of nl2bash and those of the tldr pages. Examples with made up secrets do not count | under 1 in 1000 | `tests/accuracy.sh` |
 
 ## Entry points
 

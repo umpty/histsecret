@@ -403,6 +403,22 @@ fn finds_all_of_every_secret() {
     }
 }
 
+#[test]
+fn a_variable_of_a_program_always_has_a_password() {
+    for (text, is_certain) in [
+        ("PGPASSWORD=kestrel psql", true),
+        ("PGPASSWORD=postgres psql", false),
+        ("PASSWORD=kestrel psql", false),
+    ] {
+        let found = secrets(text.as_bytes(), Shell);
+        assert_eq!(
+            found.iter().any(|found| found.is_certain),
+            is_certain,
+            "{text}"
+        );
+    }
+}
+
 /// A program that is not known can start the one in its arguments, or only name
 /// it.
 #[test]

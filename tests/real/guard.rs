@@ -20,7 +20,7 @@ struct Guarded {
     marker: fn(usize) -> String,
 }
 
-const GUARDED: [Guarded; 6] = [
+const GUARDED: [Guarded; 7] = [
     Guarded {
         name: "bash",
         open: "bash -i",
@@ -51,6 +51,14 @@ const GUARDED: [Guarded; 6] = [
         settings: ".zshrc",
         content: "PATH=<P>:$PATH\nHISTFILE=~/.zsh_history HISTSIZE=100 SAVEHIST=100\nsetopt share_history ksh_arrays sh_word_split\neval \"$(histsecret guard zsh)\"\n",
         history: ".zsh_history",
+        marker: shell_marker,
+    },
+    Guarded {
+        name: "fish",
+        open: "fish",
+        settings: ".config/fish/config.fish",
+        content: "set PATH <P> $PATH\nhistsecret guard fish | source\n",
+        history: ".local/share/fish/fish_history",
         marker: shell_marker,
     },
     Guarded {
@@ -90,67 +98,66 @@ fn a_guarded_shell_does_not_save_a_secret() {
 
 /// Reads the settings some more times, as people do after they changed them.
 fn is_guarded(shell: &Guarded, again: usize) {
-    {
-        let home = Home::with(&[
-            (shell.settings, &with_program(shell.content)),
-            (
-                shell.history,
-                if shell.name == "fish" {
-                    ""
-                } else {
-                    "echo old\n"
-                },
-            ),
-        ]);
-        let secret = secret(3);
-        let mut terminal = Terminal::open(&home, shell.open, shell.marker);
-        for _ in 0..again {
-            terminal.enter(&if shell.name == "pwsh" {
-                ". $PROFILE".to_owned()
+    let home = Home::with(&[
+        (shell.settings, &with_program(shell.content)),
+        (
+            shell.history,
+            if shell.name == "fish" {
+                ""
             } else {
-                format!("source ~/{}", shell.settings)
-            });
-        }
-        terminal.enter("echo first");
-        terminal.enter(&format!("echo --password={secret}"));
+                "echo old\n"
+            },
+        ),
+    ]);
+    let secret = secret(3);
+    let mut terminal = Terminal::open(&home, shell.open, shell.marker);
+    for _ in 0..again {
+        terminal.enter(&if shell.name == "pwsh" {
+            ". $PROFILE".to_owned()
+        } else {
+            format!("source ~/{}", shell.settings)
+        });
+    }
+    terminal.enter("echo first");
+    terminal.enter(&format!("echo --password={secret}"));
+    assert!(
+        terminal.shown().contains("secret in this command"),
+        "{}",
+        terminal.shown()
+    );
+    terminal.enter("echo \"two\nlines\"");
+    terminal.enter("echo last");
+    if shell.name != "pwsh" {
+        terminal.send("false");
+        terminal.enter(if shell.name == "fish" {
+            "echo code-$status"
+        } else {
+            "echo code-$?"
+        });
+        assert!(terminal.shown().contains("code-1"), "{}", terminal.shown());
+    }
+    terminal.close("exit");
+    let saved = home.text(shell.history);
+    assert!(
+        !saved.contains(&secret),
+        "{} {}: {saved}",
+        shell.name,
+        shell.content
+    );
+    for line in ["echo first", "echo last", "lines", "false", "code-"] {
+        let is_entered = shell.name != "pwsh" || !["false", "code-"].contains(&line);
         assert!(
-            terminal.shown().contains("secret in this command"),
-            "{}",
-            terminal.shown()
-        );
-        terminal.enter("echo \"two\nlines\"");
-        terminal.enter("echo last");
-        if shell.name != "pwsh" {
-            terminal.send("false");
-            terminal.enter(if shell.name == "fish" {
-                "echo code-$status"
-            } else {
-                "echo code-$?"
-            });
-            assert!(terminal.shown().contains("code-1"), "{}", terminal.shown());
-        }
-        terminal.close("exit");
-        let saved = home.text(shell.history);
-        assert!(
-            !saved.contains(&secret),
+            saved.contains(line) || !is_entered,
             "{} {}: {saved}",
             shell.name,
             shell.content
         );
-        for line in ["echo first", "echo last", "lines", "false", "code-"] {
-            assert!(
-                saved.contains(line),
-                "{} {}: {saved}",
-                shell.name,
-                shell.content
-            );
-        }
-        assert!(
-            shell.name == "fish" || saved.contains("echo old"),
-            "{saved}"
-        );
-        assert_eq!(home.run(&["find", "--quiet"]).code, Some(0));
     }
+    assert!(
+        shell.name == "fish" || saved.contains("echo old"),
+        "{saved}"
+    );
+    assert_eq!(home.run(&["find", "--quiet"]).code, Some(0));
 }
 
 fn with_program(settings: &str) -> String {
