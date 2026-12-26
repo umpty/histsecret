@@ -128,3 +128,50 @@ proptest! {
         }
     }
 }
+
+/// The check has to notice each way in which a change can go wrong.
+#[test]
+fn a_wrong_result_is_not_used() {
+    let old = History::new(
+        "x".into(),
+        Program::Zsh,
+        b": 1:0;a\n: 2:0;b secret\n: 3:0;c\n".to_vec(),
+    );
+    let suspect = suspect(&old, 1);
+    let judge = |content: &str, way| {
+        let new = History::new("x".into(), Program::Zsh, content.into());
+        is_right(&old, &new, &[&suspect], way)
+    };
+    assert!(judge(": 1:0;a\n: 3:0;c\n", Way::Remove));
+    for wrong in [
+        ": 1:0;a\n",
+        ": 1:0;a\n: 3:0;d\n",
+        ": 1:0;a\n: 4:0;c\n",
+        ": 3:0;c\n: 1:0;a\n",
+        ": 1:0;a\n: 2:0;b secret\n: 3:0;c\n",
+        ": 1:0;a\n: 3:0;c\n: 5:0;e\n",
+        "",
+    ] {
+        assert!(!judge(wrong, Way::Remove), "{wrong}");
+    }
+    assert!(judge(": 1:0;a\n: 2:0;REDACTED\n: 3:0;c\n", Way::Mask));
+    for wrong in [
+        ": 1:0;a\n: 3:0;c\n",
+        ": 1:0;a\n: 2:0;b secret REDACTED\n: 3:0;c\n",
+        ": 1:0;z\n: 2:0;REDACTED\n: 3:0;c\n",
+    ] {
+        assert!(!judge(wrong, Way::Mask), "{wrong}");
+    }
+}
+
+/// Without its first line, this file would be read in another notation.
+#[test]
+fn refuses_when_the_rest_would_be_read_in_another_way() {
+    let history = History::new(
+        "x".into(),
+        Program::Psql,
+        b"a\n_HiStOrY_V2_\nb\\040c\n".to_vec(),
+    );
+    let suspect = suspect(&history, 0);
+    assert_eq!(without(&history, &[&suspect], Way::Remove), Err(Unsafe));
+}

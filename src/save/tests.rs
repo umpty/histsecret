@@ -151,3 +151,90 @@ fn a_lock_that_zsh_left_behind_is_taken_over() {
     assert_eq!(fs::read_to_string(&path).unwrap(), "a\n");
     assert!(fs::symlink_metadata(&lock).is_err());
 }
+
+#[test]
+fn waits_for_every_lock_that_a_program_can_hold() {
+    use rustix::fs::{FlockOperation, fcntl_lock, flock};
+    let exclusive = FlockOperation::LockExclusive;
+    for (program, name) in [
+        (Program::Fish, "."),
+        (Program::Fish, "history"),
+        (Program::Zsh, "history"),
+        (Program::Bash, "."),
+    ] {
+        let (directory, path) = file("a\nx\n");
+        let locked = OpenOptions::new()
+            .read(true)
+            .write(name != ".")
+            .open(directory.path().join(name))
+            .unwrap();
+        // The lock of fcntl belongs to the process, so another one takes it.
+        let mut other = None;
+        if program == Program::Zsh {
+            if fcntl_lock(&locked, FlockOperation::NonBlockingLockExclusive).is_err() {
+                continue;
+            }
+            drop(locked);
+            let script = "import fcntl,sys;f=open(sys.argv[1],'r+');fcntl.lockf(f,fcntl.LOCK_EX);print('ok',flush=True);sys.stdin.read()";
+            let child = std::process::Command::new("python3")
+                .args(["-c", script])
+                .arg(&path)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn();
+            let Ok(mut child) = child else { continue };
+            child
+                .stdout
+                .as_mut()
+                .unwrap()
+                .read_exact(&mut [0; 2])
+                .unwrap();
+            other = Some(child);
+        } else {
+            flock(&locked, exclusive).unwrap();
+        }
+        let stopped = AtomicBool::new(false);
+        let result = std::thread::scope(|scope| {
+            let run = scope.spawn(|| save(&path, program, &stopped, &mut without_x));
+            std::thread::sleep(Duration::from_millis(200));
+            assert!(!run.is_finished(), "{program} {name}");
+            stopped.store(true, Ordering::Relaxed);
+            run.join().unwrap()
+        });
+        assert!(matches!(result, Err(Refusal::Stopped)), "{program} {name}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "a\nx\n");
+        if let Some(mut other) = other {
+            other.kill().unwrap();
+            other.wait().unwrap();
+        }
+    }
+}
+
+#[test]
+fn the_unfinished_version_is_private_and_not_a_link_to_another_file() {
+    let (directory, path) = file("a\n");
+    let unfinished = Unfinished::new(&path);
+    std::os::unix::fs::symlink(directory.path().join("history"), &unfinished.path).unwrap();
+    let new = unfinished.create().unwrap();
+    assert_eq!(new.metadata().unwrap().mode() & 0o777, 0o600);
+    assert!(!fs::symlink_metadata(&unfinished.path).unwrap().is_symlink());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "a\n");
+}
+
+/// zsh locks the name in `HISTFILE`, also when that is a link.
+#[test]
+fn waits_for_a_lock_on_the_name_of_a_link() {
+    let (directory, path) = file("a\nx\n");
+    let link = directory.path().join("link");
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+    std::os::unix::fs::symlink("/pid-1/host-x", directory.path().join("link.LOCK")).unwrap();
+    let stopped = AtomicBool::new(false);
+    let result = std::thread::scope(|scope| {
+        let run = scope.spawn(|| save(&link, Program::Zsh, &stopped, &mut without_x));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!run.is_finished());
+        stopped.store(true, Ordering::Relaxed);
+        run.join().unwrap()
+    });
+    assert!(matches!(result, Err(Refusal::Stopped)));
+}

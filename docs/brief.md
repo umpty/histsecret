@@ -31,7 +31,7 @@ shellclear in Go, PassDetective, gitleaks and trufflehog were run in a container
 
 ## What makes this one worth using
 
-1. It reads thirteen kinds of history, also those of psql, mysql, redis-cli, sqlite, python, node and less, and finds secrets by their place on the command line of about a hundred programs.
+1. It reads thirteen kinds of history, also those of psql, mysql, redis-cli, sqlite, python, node and less, and finds secrets by their place on the command line of 132 programs.
 2. It leaves nothing behind: no part of a secret in the output and no copy with the secrets. What can bring them back is named: programs that are open, by name and with the command that makes them forget.
 3. It keeps new ones out, in bash, zsh, fish and PowerShell.
 4. What it does to a file is checked against the real programs, in several versions.

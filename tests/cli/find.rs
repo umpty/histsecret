@@ -85,7 +85,7 @@ fn finds_histories_where_the_shell_puts_them() {
         ),
         (
             ".bashrc",
-            "export HISTFILE=~/.other\nHISTFILE=$(date +%F)\n",
+            "[ -z x ] || export HISTFILE=~/.other\nHISTFILE=$(date +%F)\n# HISTFILE=$(x)\n",
         ),
         (".state/zsh-lines", &line(1)),
         (".other", &line(2)),
@@ -107,6 +107,7 @@ fn finds_histories_where_the_shell_puts_them() {
         notes.contains("not checked: the history that line 2 of"),
         "{notes}"
     );
+    assert_eq!(notes.matches("the history that line").count(), 1, "{notes}");
     assert!(notes.contains("the history of ksh"), "{notes}");
 }
 
@@ -172,4 +173,50 @@ fn a_file_name_cannot_control_the_terminal() {
         "{}",
         run.stdout
     );
+}
+
+#[test]
+fn nobody_who_reads_the_output_does_not_change_the_exit_code() {
+    let home = Home::with(&[(".bash_history", &format!("TOKEN={}\n", secret(1)))]);
+    let mut command = home.command(&["find"]);
+    let mut child = command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    assert_eq!(child.wait().unwrap().code(), Some(1));
+}
+
+#[test]
+fn a_file_that_holds_no_text_is_not_called_clean() {
+    let home = Home::new();
+    home.write("zsh_history.gz", b"\x1f\x8b\x08");
+    home.write("fish_history", b"SQLite format 3\0");
+    for name in ["zsh_history.gz", "fish_history"] {
+        let run = home.run(&["find", name]);
+        assert_eq!(run.code, Some(3));
+        assert!(
+            run.stderr.contains("compressed, encrypted or a database"),
+            "{run:?}"
+        );
+    }
+    home.write(".zsh_history", "ls\n");
+    home.write(".zsh_history.gz", b"\x1f\x8b\x08");
+    let run = home.run(&["find", "--quiet"]);
+    assert_eq!(run.code, Some(0));
+    assert!(
+        run.stderr.contains("not checked: ") && run.stderr.contains(".gz"),
+        "{run:?}"
+    );
+}
+
+#[test]
+fn a_history_that_is_too_large_is_refused() {
+    let home = Home::with(&[(".bash_history", "")]);
+    let file = fs::File::create(home.path(".bash_history")).unwrap();
+    file.set_len((256 << 20) + 1).unwrap();
+    let run = home.run(&["find"]);
+    assert_eq!(run.code, Some(3));
+    assert!(run.stderr.contains("it is larger than 256 MiB"), "{run:?}");
 }

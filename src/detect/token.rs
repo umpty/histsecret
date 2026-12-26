@@ -646,7 +646,7 @@ pub(super) static TOKENS: [Token; 104] = [
         "Bitbucket token",
         "atbb",
         r"\bATBB[a-zA-Z0-9]{24,}",
-        "https://bitbucket.org/account/settings/app-passwords/",
+        "https://id.atlassian.com/manage-profile/security/api-tokens",
     ),
     token(
         "sourcegraph-token",
@@ -935,7 +935,7 @@ mod tests {
                 let is_whole = found.iter().any(|found| {
                     found.kind == token.kind
                         && found.place.start <= 20
-                        && found.place.end >= 20 + sample.len()
+                        && found.place.end >= 20 + sample.len() + longer.len()
                 });
                 if !is_whole {
                     missed.push((token.kind.id, text));

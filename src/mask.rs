@@ -89,3 +89,51 @@ fn hide_suspicious(text: &[u8], part: Range<usize>, covered: &mut [bool]) {
         covered[part.start + word.start..part.start + word.end].fill(true);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::detect::secrets;
+    use crate::program::Language::Shell;
+
+    fn shown(text: &str) -> String {
+        masked(text.as_bytes(), &secrets(text.as_bytes(), Shell))
+    }
+
+    #[test]
+    fn covers_copies_and_what_looks_like_another_secret() {
+        for (text, expected) in [
+            (
+                "mysql -pTr0ub4dor; echo Tr0ub4dor",
+                "mysql -p********; echo ********",
+            ),
+            (
+                "mysql -pTr0ub4dor q8Zk2Lw9Xn4Vb7Rt1Mc",
+                "mysql -p******** ********",
+            ),
+            ("mysql -pTr0ub4dor Hunter+22", "mysql -p******** ********"),
+            ("mysql -pTr0ub4dor shop-2024", "mysql -p******** shop-2024"),
+        ] {
+            assert_eq!(shown(text), expected);
+        }
+    }
+
+    #[test]
+    fn shows_one_line_that_cannot_control_the_terminal() {
+        assert_eq!(
+            shown("ls\nmysql -pTr0ub4dor \u{1b}[2J\u{202e}x\r\necho"),
+            "... mysql -p******** \\u{1b}[2J\\u{202e}x\\r ..."
+        );
+        let long = format!(
+            "{} mysql -pTr0ub4dor {}",
+            "a ".repeat(200),
+            "b ".repeat(200)
+        );
+        let line = shown(&long);
+        assert!(line.starts_with("...") && line.ends_with("..."), "{line}");
+        assert!(
+            line.contains("mysql -p********") && line.len() < 130,
+            "{line}"
+        );
+    }
+}

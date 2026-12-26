@@ -85,3 +85,29 @@ pub(super) fn decode(raw: &[u8], base: usize) -> Text {
     }
     text.end(base + raw.len())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::format::text;
+
+    #[test]
+    fn reads_what_zsh_writes() {
+        let content = b": 12:3;echo a\\\\ \n: 13:0;b\\\nc\n\\:d\ne\x83\xb9\n: x\n";
+        let entries = entries(content);
+        let read: Vec<(Option<i64>, usize, Vec<u8>)> = entries
+            .iter()
+            .map(|entry| (entry.time, entry.line, text(content, entry).bytes))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (Some(12), 1, br"echo a\\".to_vec()),
+                (Some(13), 2, b"b\nc".to_vec()),
+                (None, 4, b":d".to_vec()),
+                (None, 5, b"e\x99".to_vec()),
+                (None, 6, b": x".to_vec()),
+            ]
+        );
+    }
+}

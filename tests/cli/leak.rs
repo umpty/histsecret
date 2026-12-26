@@ -5,7 +5,10 @@ use proptest::prelude::*;
 use crate::common::{Home, Run};
 
 /// Commands with `<S>` where a secret stands, with how it has to be quoted.
-const PLACES: [&str; 16] = [
+const PLACES: [&str; 19] = [
+    "curl -d 'user=a&password=<S>&page=2' https://api.corp.io",
+    "curl 'https://api.corp.io/a?api_key=<S>'",
+    "mount -o 'username=a,password=<S>' //nas/a /mnt",
     "export DB_PASSWORD='<S>'",
     "mysql -uroot -p'<S>' shop",
     "mysql -uroot --password='<S>' shop",
@@ -26,7 +29,7 @@ const PLACES: [&str; 16] = [
 
 /// No four characters of the secret in a row, unless the command has them too.
 fn assert_hidden(run: &Run, secret: &str, command: &str) {
-    let own = command.replace("<S>", "");
+    let own = command.replace("<S>", "") + " in this command: ";
     for text in [&run.stdout, &run.stderr] {
         for part in secret.as_bytes().windows(4) {
             let part = String::from_utf8_lossy(part);
