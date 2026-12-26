@@ -1,0 +1,38 @@
+---
+source: tests/cli/help.rs
+expression: "String::from_utf8(output.stdout).unwrap()"
+---
+Finds passwords, tokens and keys in the history of shells and other programs,
+removes them safely and keeps new ones out
+
+Usage: histsecret <COMMAND>
+
+Commands:
+  find         List the commands with a secret in them
+  remove       Remove the commands with a secret in them, or only the secrets
+  check        Say whether the command on the standard input has a secret in it
+  guard        Print the settings that keep secrets out of the history of a
+               shell
+  completions  Print the completion script for a shell
+  man          Print the manual page of the program or of one command
+  help         Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+
+Example:
+  histsecret find
+  histsecret remove --dry-run
+  histsecret remove
+
+Exit codes:
+  0    find and check: nothing that is certainly a secret was found
+       remove: everything that was to be removed is gone
+  1    find and check: a secret was found
+       remove: something was not removed, or can come back
+  2    wrong usage
+  3    something could not be read, also when secrets were found
+  129  stopped by a hangup
+  130  stopped by Ctrl-C
+  143  stopped by a termination signal

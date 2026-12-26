@@ -1,0 +1,5 @@
+[default.extend-words]
+fnd = "fnd"
+fo = "fo"
+mosquitto = "mosquitto"
+passin = "passin"

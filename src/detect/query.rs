@@ -1,0 +1,79 @@
+//! Secrets in the commands of databases.
+
+use std::sync::OnceLock;
+
+use regex::bytes::Regex;
+
+use super::value::{self, Class};
+use super::{Found, Kind, pattern};
+
+const SQL: Kind = Kind {
+    id: "sql-password",
+    title: "Password in SQL",
+    replace: "the database server, with a new password for that user",
+};
+const REDIS: Kind = Kind {
+    id: "redis-password",
+    title: "Redis password",
+    replace: "requirepass or the user list of the server",
+};
+
+pub(super) fn sql(text: &[u8], found: &mut Vec<Found>) {
+    static FORMS: OnceLock<Regex> = OnceLock::new();
+    let forms = FORMS.get_or_init(|| {
+        let string = r"'((?:[^'\\]|''|\\.)*)'";
+        pattern(&format!(
+            r"(?i)\b(?:identified\s+(?:with\s+\S+\s+)?(?:by|as)(?:\s+password)?|(?:master_|source_|encrypted\s+|unencrypted\s+)?password\s*(?:for\s+\S+\s*)?[=(]?|(?:pragma\s+)?(?:re|hexre|hex)?key\s*=|\bkey|secret|crypt\s*\(|pgp_sym_(?:en|de)crypt\s*\([^,']*(?:'[^']*')?[^,']*,|aes_(?:en|de)crypt\s*\([^,']*(?:'[^']*')?[^,']*,)\s*{string}"
+        ))
+    });
+    collect(forms, text, SQL, found);
+}
+
+pub(super) fn redis(text: &[u8], found: &mut Vec<Found>) {
+    static FORMS: OnceLock<[Regex; 4]> = OnceLock::new();
+    let forms = FORMS.get_or_init(|| {
+        let word = r#""?([^\s"]+)"?"#;
+        [
+            pattern(&format!(r"(?i)^\s*auth\s+(?:\S+\s+)?{word}\s*$")),
+            pattern(&format!(r"(?i)\b(?:requirepass|masterauth)\s+{word}")),
+            pattern(&format!(r"(?i)\bauth2?\s+\S+\s+{word}\s*$")),
+            pattern(r#"(?i)\bsetuser\b.*?\s"?>([^\s"]+)"#),
+        ]
+    });
+    for form in forms {
+        collect(form, text, REDIS, found);
+    }
+}
+
+fn collect(form: &Regex, text: &[u8], kind: Kind, found: &mut Vec<Found>) {
+    for place in form
+        .captures_iter(text)
+        .filter_map(|captures| captures.get(1))
+    {
+        let class = value::classify(place.as_bytes(), place.len());
+        if class != Class::Nothing {
+            found.push(Found {
+                place: place.range(),
+                kind,
+                is_certain: class > Class::Weak && !is_hash(place.as_bytes()),
+            });
+        }
+    }
+}
+
+/// What a server stores instead of the password.
+fn is_hash(value: &[u8]) -> bool {
+    [
+        &b"$2"[..],
+        b"$1$",
+        b"$5$",
+        b"$6$",
+        b"$y$",
+        b"$argon2",
+        b"SCRAM-SHA-256$",
+        b"md5",
+        b"*",
+    ]
+    .iter()
+    .any(|start| value.starts_with(start) && value.len() > 30)
+}

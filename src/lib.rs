@@ -1,15 +1,17 @@
-#![forbid(unsafe_code)]
+//! Finds secrets in the histories of shells and other programs.
+#![deny(unsafe_code)]
 
-pub fn greet(name: &str) -> String {
-    format!("hello, {name}")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn greets() {
-        assert_eq!(greet("world"), "hello, world");
-    }
-}
+pub mod cli;
+pub mod detect;
+pub mod edit;
+pub mod format;
+pub mod guard;
+pub mod history;
+pub mod mask;
+pub mod open;
+pub mod problem;
+pub mod program;
+pub mod report;
+pub mod save;
+pub mod source;
+pub mod words;

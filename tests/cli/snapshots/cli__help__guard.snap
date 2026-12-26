@@ -1,0 +1,27 @@
+---
+source: tests/cli/help.rs
+expression: "String::from_utf8(output.stdout).unwrap()"
+---
+Print the settings that keep secrets out of the history of a shell
+
+Usage: histsecret guard <SHELL>
+
+Arguments:
+  <SHELL>  [possible values: bash, zsh, fish, powershell]
+
+Options:
+  -h, --help  Print help
+
+Prints a function for the settings of the shell that keeps commands with a
+certain secret out of the history file. Put this line at the end of them:
+
+  zsh         eval "$(histsecret guard zsh)"        in ~/.zshrc
+  bash        eval "$(histsecret guard bash)"       in ~/.bashrc
+  fish        histsecret guard fish | source         in
+  ~/.config/fish/config.fish
+  powershell  histsecret guard powershell | Out-String | Invoke-Expression
+                                                     in $PROFILE
+
+In zsh, fish and PowerShell the command can still be called back in the same
+session. bash forgets it when it has ended, so a bash that is closed while the
+command runs saves it. fish can do this from version 4.0.

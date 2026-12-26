@@ -1,0 +1,256 @@
+use super::*;
+use crate::program::Language::{Code, Fish, PowerShell, Redis, Shell, Sql};
+
+/// Commands with `<S>` in the place of a secret.
+const SECRETS: &[(Language, &str)] = &[
+    (Shell, "export DB_PASSWORD=<S>"),
+    (Shell, "DB_PASSWORD='<S>' ./run.sh"),
+    (Shell, "export API_KEY=\"<S>\" OTHER=1"),
+    (Shell, "mysql -uroot -p<S> shop"),
+    (
+        Shell,
+        "mysqldump --user=root --password=<S> shop > dump.sql",
+    ),
+    (Shell, "docker exec -it db mysql -uroot -p<S>"),
+    (
+        Shell,
+        "docker run -e MYSQL_ROOT_PASSWORD=<S> -p 3306:3306 mysql",
+    ),
+    (Shell, "docker login -u me -p <S> registry.example.org"),
+    (Shell, "echo <S> | docker login -u me --password-stdin"),
+    (Shell, "echo '<S>' | sudo -S apt update"),
+    (Shell, "echo 'me:<S>' | sudo chpasswd"),
+    (Shell, "printf '%s\\n' <S> | gh auth login --with-token"),
+    (Shell, "sudo -S ls <<< '<S>'"),
+    (Shell, "curl -u me:<S> https://api.corp.io/v1"),
+    (Shell, "curl -sSu 'me:<S>' https://api.corp.io/v1"),
+    (
+        Shell,
+        "curl -H 'Authorization: Bearer <S>' https://api.corp.io",
+    ),
+    (Shell, "curl -H \"X-Api-Key: <S>\" https://api.corp.io"),
+    (Shell, "curl -H 'PRIVATE-TOKEN: <S>' https://git.corp.io"),
+    (
+        Shell,
+        "curl -d '{\"user\":\"bob\",\"password\":\"<S>\"}' https://api.corp.io",
+    ),
+    (
+        Shell,
+        "curl -d \"{\\\"password\\\":\\\"<S>\\\"}\" https://api.corp.io",
+    ),
+    (Shell, "curl 'https://api.corp.io/v1?user=7&api_key=<S>'"),
+    (
+        Shell,
+        "curl 'https://api.corp.io/v1?access_token=<S>&page=2'",
+    ),
+    (Shell, "git clone https://me:<S>@git.corp.io/app.git"),
+    (Shell, "psql postgresql://app:<S>@db.corp.io/app"),
+    (Shell, "PGPASSWORD=<S> psql -h db.corp.io"),
+    (Shell, "sshpass -p <S> ssh root<S>10.0.0.4"),
+    (Shell, "sshpass -p'<S>' ssh root<S>10.0.0.4"),
+    (Shell, "ssh web 'mysql -p<S> shop'"),
+    (Shell, "bash -c \"export TOKEN=<S>; ./deploy\""),
+    (Shell, "x=$(curl -u me:<S> https://api.corp.io)"),
+    (Shell, "redis-cli -h cache -a <S> ping"),
+    (Shell, "mongosh --host db -u root -p <S>"),
+    (Shell, "openssl enc -aes-256-cbc -k <S> -in a"),
+    (Shell, "openssl rsa -in a.key -passin pass:<S>"),
+    (Shell, "ldapsearch -x -D cn=admin -w <S> -b dc=x"),
+    (Shell, "smbclient //nas/share -U bob%<S>"),
+    (Shell, "7z a -p<S> x.7z dir"),
+    (Shell, "zip -r -P <S> x.zip dir"),
+    (Shell, "gpg --batch --passphrase <S> -c file"),
+    (
+        Shell,
+        "kubectl create secret generic db --from-literal=password=<S>",
+    ),
+    (
+        Shell,
+        "kubectl create secret generic db --from-literal=conn=<S>",
+    ),
+    (Shell, "aws configure set aws_secret_access_key <S>"),
+    (Shell, "AWS_SECRET_ACCESS_KEY=<S> aws s3 ls"),
+    (Shell, "vault login <S>"),
+    (Shell, "htpasswd -b -c .htpasswd bob <S>"),
+    (Shell, "htpasswd -bc .htpasswd bob <S>"),
+    (Shell, "nmcli dev wifi connect home password <S>"),
+    (
+        Shell,
+        "mount -t cifs //nas/x /mnt -o username=bob,password=<S>,uid=1000",
+    ),
+    (Shell, "npm config set //registry.npmjs.org/:_authToken <S>"),
+    (Shell, "npm config set //registry.npmjs.org/:_authToken=<S>"),
+    (Shell, "wget --http-password=<S> https://corp.io/x"),
+    (Shell, "wp user create bob b@corp.io --user_pass=<S>"),
+    (Shell, "ansible-playbook x.yml -e ansible_become_pass=<S>"),
+    (Shell, "mvn deploy -Drepo.password=<S>"),
+    (Shell, "keytool -list -storepass <S> -keystore k.jks"),
+    (Shell, "./tool --token <S> --verbose"),
+    (Shell, "./tool --client-secret=<S>"),
+    (Shell, "sqlcmd -S db -U sa -P <S>"),
+    (
+        Shell,
+        "sqlcmd -S 'Server=db;User=sa;Password=<S>;Encrypt=no'",
+    ),
+    (Shell, "mysql -e \"CREATE USER bob IDENTIFIED BY '<S>'\""),
+    (Shell, "cat > .env <<EOF\nDB_PASSWORD=<S>\nEOF"),
+    (Shell, "ls # old password=<S>"),
+    (Shell, "xfreerdp /u:bob /p:<S> /v:host"),
+    (Shell, "tailscale up --authkey <S>"),
+    (Fish, "set -gx API_TOKEN <S>"),
+    (Fish, "set -x API_TOKEN '<S>'"),
+    (PowerShell, "$env:API_TOKEN = \"<S>\""),
+    (PowerShell, "$password = '<S>'"),
+    (PowerShell, "Connect-Thing -Password '<S>' -User bob"),
+    (Sql, "ALTER USER app WITH PASSWORD '<S>';"),
+    (Sql, "create user bob identified by '<S>';"),
+    (Sql, "SET PASSWORD FOR 'bob'@'%' = '<S>';"),
+    (Sql, "SET PASSWORD = PASSWORD('<S>');"),
+    (Sql, "PRAGMA key = '<S>';"),
+    (Sql, "UPDATE settings SET api_key='<S>' WHERE id=1;"),
+    (Sql, "\\c postgresql://app:<S>@db.corp.io/app"),
+    (Redis, "AUTH <S>"),
+    (Redis, "auth default <S>"),
+    (Redis, "CONFIG SET requirepass \"<S>\""),
+    (Redis, "ACL SETUSER bob on ><S> ~* +@all"),
+    (Code, "password = \"<S>\""),
+    (Code, "os.environ['API_TOKEN'] = '<S>'"),
+    (Code, "client = Client(host, api_key='<S>')"),
+    (Code, "fetch(url, {headers: {Authorization: 'Bearer <S>'}})"),
+    (Code, "const c = {token: '<S>'}"),
+];
+
+/// Commands without a secret that is certain.
+const HARMLESS: &[(Language, &str)] = &[
+    (Shell, "git commit -m 'fix password=handling in login form'"),
+    (
+        Shell,
+        "git commit -m \"Add token: refresh and secret: rotation\"",
+    ),
+    (Shell, "grep -r password= src/"),
+    (Shell, "grep -rn 'api_key' ."),
+    (Shell, "mysql -uroot -p shop"),
+    (Shell, "mysql -p$PW shop"),
+    (Shell, "mysql -p\"$DB_PASSWORD\" shop"),
+    (Shell, "mysql -p\"$(pass show db)\" shop"),
+    (Shell, "export TOKEN=$(gh auth token)"),
+    (Shell, "export TOKEN=`cat /run/token`"),
+    (Shell, "PGPASSWORD=${DB_PASSWORD} psql"),
+    (Shell, "curl -u $USER:$PASS https://corp.io"),
+    (Shell, "curl -u bob https://corp.io"),
+    (
+        Shell,
+        "curl -H \"Authorization: Bearer $TOKEN\" https://corp.io",
+    ),
+    (
+        Shell,
+        "curl -H 'Authorization: Bearer <token>' https://corp.io",
+    ),
+    (Shell, "curl https://corp.io:8080/path/@scope/pkg"),
+    (Shell, "docker run -p 8080:80 nginx"),
+    (Shell, "docker login --password-stdin < token.txt"),
+    (Shell, "git clone git@github.com:umpty/histsecret.git"),
+    (Shell, "ssh -i ~/.ssh/id_ed25519 root@10.0.0.4"),
+    (
+        Shell,
+        "git checkout 4f2a9c1e8b7d6a5f4e3d2c1b0a99887766554433",
+    ),
+    (
+        Shell,
+        "sha256sum -c 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    ),
+    (Shell, "kill -9 12345"),
+    (Shell, "export PASSWORD_FILE=/run/secrets/db"),
+    (Shell, "./tool --token-type bearer --max-tokens 4096"),
+    (Shell, "./tool --password-file ./secret1.txt"),
+    (Shell, "export SSH_KEY=~/.ssh/id_rsa2"),
+    (Shell, "export API_KEY=your_api_key_123"),
+    (Shell, "export API_KEY=xxxxxxxxxxxxxxxx"),
+    (Shell, "docker run -e POSTGRES_PASSWORD=postgres postgres"),
+    (
+        Shell,
+        "kubectl get secret db -o jsonpath='{.data.password}' | base64 -d",
+    ),
+    (
+        Shell,
+        "kubectl create secret generic db --from-file=key.json",
+    ),
+    (Shell, "kubectl delete secret db"),
+    (Shell, "openssl rand -base64 32"),
+    (Shell, "openssl passwd -6"),
+    (Shell, "vault login"),
+    (Shell, "python3.11 -m venv .venv"),
+    (Shell, "ls -la"),
+    (Shell, "npm run build:prod2"),
+    (
+        Shell,
+        concat!(
+            "aws iam delete-access-key --access-key-id AKI",
+            "AQ3EGR5TYNB7KLMZA"
+        ),
+    ),
+    (Shell, "ssh-keygen -t ed25519 -N ''"),
+    (Shell, "gh secret set DEPLOY_KEY < key.pem"),
+    (Shell, "terraform apply -var 'token_ttl=3600'"),
+    (Shell, "chmod 600 ~/.pgpass && cat token.json"),
+    (Fish, "set -x API_TOKEN (pass show api)"),
+    (Fish, "set -x API_TOKEN $OTHER"),
+    (PowerShell, "$env:API_TOKEN = Get-Secret"),
+    (Sql, "SELECT password, token FROM users WHERE id = '7';"),
+    (Sql, "SELECT * FROM users WHERE password IS NULL;"),
+    (Sql, "ALTER USER app WITH PASSWORD NULL;"),
+    (Sql, "CREATE TABLE t (id int PRIMARY KEY, secret text);"),
+    (Redis, "GET session:token:77"),
+    (Redis, "SET user:1:password_changed yes"),
+    (Code, "password = getpass.getpass()"),
+    (Code, "token = os.environ['TOKEN']"),
+    (Code, "def login(user, password: str = None):"),
+    (Code, "tokens = text.split(' ')"),
+    (Code, "x = d['password']"),
+];
+
+/// Not a value that could be real, and different in every place.
+fn secret(seed: usize) -> String {
+    let letters = b"kQ7vR2mWx9Lp4ZtB8nHc3Jd6Fs5Gy";
+    (0..18)
+        .map(|at| char::from(letters[(seed * 7 + at * at + at * 3) % letters.len()]))
+        .collect()
+}
+
+#[test]
+fn finds_all_of_every_secret() {
+    for (number, (language, command)) in SECRETS.iter().enumerate() {
+        let secret = secret(number);
+        let text = command.replace("<S>", &secret);
+        let found = secrets(text.as_bytes(), *language);
+        let at = find(text.as_bytes(), secret.as_bytes()).unwrap();
+        assert!(
+            found.iter().any(|found| found.is_certain
+                && found.place.start <= at
+                && found.place.end >= at + secret.len()),
+            "{command}: {found:?}"
+        );
+        assert_eq!(found.len(), 1, "{command}: {found:?}");
+    }
+}
+
+#[test]
+fn leaves_harmless_commands_alone() {
+    for (language, command) in HARMLESS {
+        let found = secrets(command.as_bytes(), *language);
+        assert!(
+            !found.iter().any(|found| found.is_certain),
+            "{command}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_password_typed_as_a_command_is_possible() {
+    let found = secrets(b"  Tr0ub4dor&3 ", Shell);
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        (found[0].place.clone(), found[0].is_certain),
+        (2..13, false)
+    );
+}

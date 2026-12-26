@@ -1,0 +1,44 @@
+---
+source: tests/cli/help.rs
+expression: "String::from_utf8(output.stdout).unwrap()"
+---
+List the commands with a secret in them
+
+Usage: histsecret find [OPTIONS] [FILE]...
+
+Arguments:
+  [FILE]...  Histories to read instead of those of this user. - is the standard
+             input
+
+Options:
+      --program <PROGRAM>  The program that wrote the files, when their names do
+                           not say so [possible values: bash, zsh, fish,
+                           powershell, ash, psql, mysql, mariadb, sqlite, redis,
+                           python, node, less]
+      --json               Print one JSON object for each command
+  -q, --quiet              Leave out what is only possibly a secret, and the
+                           summary
+  -h, --help               Print help
+
+Without a file it reads the histories of this user: bash, zsh, fish,
+PowerShell, ash, psql, mysql, mariadb, sqlite, redis-cli, valkey-cli, python,
+node and less, where they are by default, where the environment says and where
+HISTFILE in the settings of the shell says. Copies next to them count too, such
+as .bash_history.old.
+
+The secrets are never shown, not even a part of one. What is possibly a secret
+is listed apart and does not change the exit code.
+
+With --json every line is one command:
+  file      path of the history. file_hex is added when it is not UTF-8
+  program   the program it is the history of
+  line      number of the line with the first secret
+  time      when it was entered, or null when the history does not say
+  certain   false when it is only possibly a secret
+  command   the line with the secret, masked
+  secrets   for each: kind, title, certain and replace, the place where a new
+            one is made
+
+Examples:
+  histsecret find
+  histsecret find --json ~/old/.zsh_history

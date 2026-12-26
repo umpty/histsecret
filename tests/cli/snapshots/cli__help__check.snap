@@ -1,0 +1,22 @@
+---
+source: tests/cli/help.rs
+expression: "String::from_utf8(output.stdout).unwrap()"
+---
+Say whether the command on the standard input has a secret in it
+
+Usage: histsecret check [OPTIONS]
+
+Options:
+      --program <PROGRAM>  The program that the command is for [default: bash]
+                           [possible values: bash, zsh, fish, powershell, ash,
+                           psql, mysql, mariadb, sqlite, redis, python, node,
+                           less]
+  -q, --quiet              Say nothing
+  -h, --help               Print help
+
+Reads one command from the standard input and says whether it has a secret in
+it.
+The secret is not shown. histsecret guard uses this for every command.
+
+Example:
+  pbpaste | histsecret check
