@@ -70,8 +70,8 @@ bash has no way to refuse a command beforehand. It is taken out when it has ende
 
 | Program | Where |
 |---|---|
-| bash, zsh | The usual names, `HISTFILE` in the environment and in the settings of the shell, and the sessions of the macOS terminal |
-| fish, PowerShell, ash | Every history in the directory of the program |
+| bash, zsh, ash | The usual names, `HISTFILE` in the environment and in the settings of the shell, and the sessions of the macOS terminal |
+| fish, PowerShell | Every history in the directory of the program |
 | psql, mysql, mariadb, sqlite, redis-cli, valkey-cli, python, node, less | The usual name, or the variable of the program, such as `PSQL_HISTORY` |
 
 Copies next to a history count too, such as `.bash_history.old`. Any other file can be named, with `--program` when its name does not say what wrote it. The histories of atuin, nushell, ksh, tcsh, ipython and a few others are named as not checked when they are there.
@@ -95,11 +95,11 @@ Commands reported, in public collections that have next to no secrets:
 | [tldr pages](https://github.com/tldr-pages/tldr) for Linux and macOS | 32,374 | 25 | 137 | 89 | 1 |
 | [Students of a security course](https://zenodo.org/records/8136017) | 21,094 | 16 | 199 | 9 | 8 |
 
-The 2 and most of the 25 are examples in the place of a password. The 16 are real passwords and keys of that course, and most of the 199 are keys that were pasted as a command. In the [test commands of histclean](https://github.com/mk24x7/histclean), another tool of this kind, 41 have a secret: histsecret finds 37 of them, 1 as only possible, and shellclear 33. `make accuracy` repeats the first table.
+The 2 and most of the 25 are examples in the place of a password. The 16 are real passwords and keys of that course, and most of the 199 are keys that were pasted as a command. In the [test commands of histclean](https://github.com/mk24x7/histclean), another tool of this kind, 41 have a secret. With random letters where they say EXAMPLE, histsecret is certain of 37 of them and finds 1 possible, and shellclear finds 33. `make accuracy` repeats the first table.
 
 ### Speed
 
-On an Apple M4 Max, in a Linux container with 2 processors: `find` reads a history of 100,000 commands in 0.35 s and with 23 MB of memory, and the guard adds less than 2 ms to a command. On macOS, while the machine was busy with other work, it was 0.7 s and 4 ms, with single commands up to 20 ms.
+On an Apple M4 Max, in a Linux container with 2 processors: `find` reads a history of 100,000 commands in 0.27 s and with 19 MB of memory, and `check`, which the guard runs for every command, takes 1 ms. On macOS, while the machine was busy with other work, it was 0.7 s and 4 ms, with 1 in 100 over 20 ms.
 
 ## Development
 
