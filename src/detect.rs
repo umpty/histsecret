@@ -62,8 +62,14 @@ pub fn secrets(text: &[u8], language: Language) -> Vec<Found> {
             }
         }
         Language::Sql => {
+            let tokens = found.len();
             code(text, &mut found);
             query::sql(text, &mut found);
+            if query::is_question(text) {
+                for secret in &mut found[tokens..] {
+                    secret.is_certain = false;
+                }
+            }
         }
         Language::Redis => {
             code(text, &mut found);

@@ -199,11 +199,29 @@ fn a_guarded_bash_loses_no_other_command() {
             terminal.enter("echo four");
             terminal.enter(&format!("mysql -p{secret}"));
             terminal.enter("echo five");
-            terminal.enter("echo six");
+            // This saves the secret, and the lines after it are not saved yet.
+            let lines = [
+                &format!("mysql -p{secret}; history -a"),
+                "echo six",
+                "echo seven",
+            ];
+            terminal.enter(&format!("{}{}{}", paste[0], lines.join("\n"), paste[1]));
+            terminal.enter("echo eight");
+            let before = terminal.shown().len();
+            terminal.enter("history");
+            let known = terminal.shown()[before..].to_owned();
+            assert!(!known.contains(&secret), "{settings} {known}");
+            assert!(
+                known.contains("echo old") && known.contains("echo seven"),
+                "{settings} {known}"
+            );
+            assert_eq!(known.matches("echo one").count(), 1, "{settings} {known}");
             terminal.close("exit");
             let saved = home.text(".bash_history");
             assert!(!saved.contains(&secret), "{settings} {saved}");
-            for word in ["old", "one", "two", "three", "four", "five", "six"] {
+            for word in [
+                "old", "one", "two", "three", "four", "five", "six", "seven", "eight",
+            ] {
                 let line = format!("echo {word}\n");
                 assert!(saved.contains(&line), "{settings} {line} {saved}");
             }

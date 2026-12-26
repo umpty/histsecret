@@ -77,3 +77,37 @@ fn the_new_file_is_on_the_disk_before_it_has_the_name() {
     );
     assert!(at("rename .histsecret-new\"") < at(&directory), "{calls}");
 }
+
+/// What a shell still writes to the old file just after it was replaced is on the
+/// disk too, before the run ends.
+#[test]
+fn what_is_added_at_the_last_moment_is_on_the_disk() {
+    use std::io::Write;
+
+    if !has("strace") {
+        return;
+    }
+    let home = Home::with(&[(".bash_history", &format!("ls\nTOKEN={}\n", secret(1)))]);
+    let path = home.path(".bash_history");
+    let before = fs::metadata(&path).unwrap().ino();
+    let mut old = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    let mut command = home.around("strace");
+    command
+        .args(["-f", "-y", "-e", "trace=/^(write|fsync|rename.*)$", "-o"])
+        .arg(home.path("calls"))
+        .args([env!("CARGO_BIN_EXE_histsecret"), "remove", "--yes"]);
+    let silent = || std::process::Stdio::null();
+    let mut child = command.stdout(silent()).stderr(silent()).spawn().unwrap();
+    while fs::metadata(&path).unwrap().ino() == before {
+        assert!(child.try_wait().unwrap().is_none(), "it was not replaced");
+        std::hint::spin_loop();
+    }
+    old.write_all(b"echo late\n").unwrap();
+    child.wait().unwrap();
+    assert_eq!(home.text(".bash_history"), "ls\necho late\n");
+    let calls = home.text("calls");
+    let written = calls.lines().position(|line| line.contains("echo late"));
+    let after = calls.lines().skip(written.expect("it is written") + 1);
+    let is_synced = |line: &str| line.contains("fsync(") && line.contains("/.bash_history>");
+    assert!(after.into_iter().any(is_synced), "{calls}");
+}

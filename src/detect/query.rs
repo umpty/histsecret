@@ -55,12 +55,12 @@ pub(super) fn quoted_sql(text: &[u8], found: &mut Vec<Found>) {
     }
 }
 
-/// Whether the text asks a database, where a name with a value is a condition.
+/// Whether the text looks for rows, where a name with a value is a condition.
 pub(super) fn is_question(text: &[u8]) -> bool {
-    let start = text.trim_ascii_start();
-    [&b"select "[..], b"delete ", b"explain "]
-        .iter()
-        .any(|verb| start.len() > verb.len() && start[..verb.len()].eq_ignore_ascii_case(verb))
+    static FORM: OnceLock<Regex> = OnceLock::new();
+    let form =
+        FORM.get_or_init(|| pattern(r"(?i)^\s*(?:select|delete|explain|with)\s[\s\S]*\swhere\s"));
+    form.is_match(text)
 }
 
 pub(super) fn redis(text: &[u8], found: &mut Vec<Found>) {

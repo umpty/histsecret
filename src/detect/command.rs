@@ -100,7 +100,7 @@ pub(super) fn says(words: &[Word]) -> bool {
 
 /// Programs that take a pattern or a script, in which a name with a value is
 /// what they look for or write.
-const PATTERNS: &str = "grep egrep fgrep zgrep pcregrep ugrep rg ripgrep ag ack sed gsed ssed awk gawk mawk nawk perl jq yq jaq gron dasel xmlstarlet find fd locate mlocate plocate pgrep pkill tr cut expr test [ [[ look apropos highlight sd ast-grep semgrep history fc journalctl tshark tcpdump ngrep osascript jira";
+const PATTERNS: &str = "grep egrep fgrep zgrep pcregrep ugrep rg ripgrep ag ack sed gsed ssed awk gawk mawk nawk perl jq yq jaq gron dasel xmlstarlet find fd locate mlocate plocate pgrep pkill tr cut expr test [ [[ look apropos highlight sd ast-grep semgrep history fc journalctl tshark tcpdump ngrep osascript jira string Select-String sls Where-Object findstr";
 /// What git does with a pattern or a message.
 const GIT: &str = "log grep show diff commit tag notes stash shortlog rev-list blame reflog";
 
