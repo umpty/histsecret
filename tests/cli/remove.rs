@@ -138,6 +138,25 @@ fn a_known_secret_is_found_beside_another_one() {
     );
 }
 
+/// A shorter one is also a word of its own, and only counts where a secret goes.
+#[test]
+fn a_short_known_secret_is_only_looked_for_in_places_for_one() {
+    let lines = "mysql -pprod01 shop\ncd prod01\nexport PASSWORD=prod01\n";
+    let home = Home::with(&[(".bash_history", lines)]);
+    home.run(&["remove", "--yes"]);
+    assert_eq!(home.text(".bash_history"), "cd prod01\n");
+}
+
+#[test]
+fn a_known_secret_is_found_in_other_quotes() {
+    let lines = "export DB_PASSWORD='kestrel-9blue'\n./a \"kestrel\"-9blue x\n./a kestrel\\-9blue\nls 'kestrel'\n";
+    let home = Home::with(&[(".bash_history", lines)]);
+    let run = home.run(&["remove", "--yes", "--mask"]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    let expected = "export DB_PASSWORD='REDACTED'\n./a REDACTED x\n./a REDACTED\nls 'kestrel'\n";
+    assert_eq!(home.text(".bash_history"), expected);
+}
+
 #[test]
 fn masks_a_password_with_spaces_whole() {
     for (line, masked) in [

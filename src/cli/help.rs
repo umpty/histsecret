@@ -10,10 +10,12 @@ Exit codes:
   0    find and check: nothing that is certainly a secret was found
        remove: everything that was to be removed is gone
   1    find and check: a secret was found
-       remove: something was not removed, or an open program can write it back
+       remove: something was not removed
   2    wrong usage
   3    something could not be read, also when secrets were found, or there was
        no history to read
+  4    remove: everything is removed, but a program that is open writes it back,
+       or nobody can tell
   129  stopped by a hangup
   130  stopped by Ctrl-C
   143  stopped by a termination signal";
@@ -32,10 +34,16 @@ A removed secret is not safe again. It can still be in backups, snapshots,
 synchronized copies, the memory of open programs and the unused space of the
 disk, and others can have read it. Replace it, then remove it.
 
-Programs that are open are named, with what makes them forget. All but fish and
-PowerShell can write what they remember back, and then the exit code is 1. bash
-and zsh do so with some settings, such as unsetopt append_history. python, node,
-redis-cli, psql, mysql, mariadb, sqlite and less always do, so close them first.
+Programs that are open are named, with what makes them forget. When one of them
+writes back what it remembers, the exit code is 4. python, node, redis-cli,
+psql, mysql, mariadb, sqlite and less always do, so close them first. bash does
+with history -w in its settings, and zsh with fc -W or without append_history.
+When the settings have lines that are not understood, the exit code is 4 too.
+What was entered in an open shell is not known.
+
+A secret in a bash that is open is best removed from there. In one line, this
+saves what is not saved yet, removes the secrets and makes that bash forget:
+  history -a; histsecret remove --yes; history -c; history -r
 
 With --json every line is one command as in find, with one more field:
   action    removed or masked, with --dry-run would_remove or would_mask
@@ -88,8 +96,10 @@ PowerShell, ash, psql, mysql, mariadb, sqlite, redis-cli, valkey-cli, python,
 node and less, where they are by default, where the environment says and where
 HISTFILE in the settings of the shell says. The settings are read and not run,
 with the files that they source. A line that says it in a way that takes more
-than reading is named, and the exit code is 3. Copies next to a history count
-too, such as .bash_history.old. The histories that were read are named.
+than reading is named, and the exit code is 3. Lines that read or run something
+that is not looked at are named too, without a change of the exit code. Copies
+next to a history count too, such as .bash_history.old. The histories that were
+read are named.
 
 The secrets are never shown, not even a part of one. What is possibly a secret
 is listed apart and does not change the exit code.

@@ -91,6 +91,26 @@ fn a_history_that_is_not_known_is_no_success() {
 }
 
 #[test]
+fn names_the_lines_and_files_of_settings_that_it_does_not_follow() {
+    let home = Home::with(&[
+        (".zshrc", "ls\n. \"$SOMEWHERE/a\"\neval \"$(x init)\"\n"),
+        (".bash_history", "ls\n"),
+    ]);
+    let run = home.run(&["find"]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    let expected = format!(
+        "not followed: lines 2 and 3 of {}",
+        home.path(".zshrc").display()
+    );
+    assert!(run.stderr.contains(&expected), "{}", run.stderr);
+    assert_eq!(home.run(&["find", "--quiet"]).stderr, "");
+    home.write(".zshrc", "a\n".repeat(1 << 20));
+    let run = home.run(&["find"]);
+    assert_eq!(run.code, Some(3), "{}", run.stderr);
+    assert!(run.stderr.contains("not read: "), "{}", run.stderr);
+}
+
+#[test]
 fn names_histories_it_cannot_read_in_other_directories() {
     let home = Home::with(&[
         ("data/atuin/history.db", "x"),

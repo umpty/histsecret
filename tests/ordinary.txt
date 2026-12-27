@@ -1,0 +1,797 @@
+sqlplus /nolog
+sqlplus / as sysdba
+sqlplus -s / as sysdba @run1.sql
+sqlplus /@ORCL1 @a.sql
+sqlplus @scripts/run1.sql
+sqlldr control=load1.ctl log=a/b1.log
+expdp DIRECTORY=dump1 DUMPFILE=a1.dmp
+vault login -method=userpass username=ada
+vault login -method=oidc role=admin
+vault login -method=ldap username=ada1
+vault login -path=corp2 -method=github
+vault kv put secret/app1 user=ada1
+vault kv get -field=password secret/db1
+vault token lookup -format=json
+vault write auth/approle/role/app1 token_ttl=1h token_max_ttl=4h secret_id_ttl=10m
+sed -i 's/password=.*/password=changeme/' app.conf
+sed -i 's/password=.*/password=Foo1bar2/' app.conf
+sed -E 's/(token|secret)=[^ ]+/\1=xxx/g' log
+sed -i "s/^SECRET_KEY=.*/SECRET_KEY=$KEY/" .env
+sed -n '/password: /p' f
+printf 'password=%s\n' "$PW" > f
+printf "token: %s\n" "$TOKEN"
+printf '{"password":"%s"}' "$PW" | curl -d @- https://x.org
+printf 'user=%s password=%s\n' ada "$PW"
+printf "%-20s %s\n" token value1
+echo "password: ${PW}"
+echo "token=$TOKEN1 user=$USER"
+echo password=%s
+grep -oP 'token=\K[^&]+' log
+grep -E 'api_key: .*' f
+grep -rn "password = 'abc123'" src
+grep -v 'secret=foo1bar' f
+rg 'api[_-]?key\s*[:=]\s*[A-Za-z0-9]{16,}'
+rg -n "token: [a-f0-9]{40}"
+ag 'password=[^&]*' .
+curl -w "token=%{http_code}\n" https://x.org
+curl -o /dev/null -w 'token=%{http_code} time=%{time_total}\n' https://x.org
+curl -u "$USER1:$PASS1" https://x.org
+curl -u ada: https://x.org
+curl -H "Authorization: Bearer $(gcloud auth print-access-token)" https://x.org
+curl -H "Authorization: Bearer ${TOKEN1}" https://x.org
+curl -H 'Authorization: Bearer <token1>' https://x.org
+curl "https://x.org/a?token=${TOKEN1}&x=1"
+curl "https://x.org/a?page_token=abc1&x=1"
+curl --aws-sigv4 "aws:amz:us-east-1:es" https://x.org
+curl -b cookies1.txt https://x.org
+curl https://x.org/oauth/token1 -d grant_type=client_credentials
+perl -pe 's/secret=\S+/secret=x/'
+perl -ne 'print if /password=foo1bar/' f
+awk -F= '/password=/{print $2}' f
+awk -v token=abc123x '{print}' f
+yq '.auth.password=strenv(PW)' f
+yq -i '.auth.password="env1ref2"' f
+yq e '.stringData.token = load_str("a1")' f
+jq '.token' f
+jq -r '.data.password|@base64d' f
+jq --arg password "$PW1" '.password=$password' f
+jq '.secret="abc1def"' f
+git log --grep="password=Foo1"
+git log -S 'token=abc123x' --oneline
+git grep 'password: abc1'
+git commit -m "Set password=Foo1bar in tests"
+git commit -am 'token: use v2ab format'
+git tag -a v1 -m 'secret=abc1x'
+git clone git@github.com:ada/token1.git
+git config credential.helper 'cache --timeout=3600'
+git config --global url."https://${TOKEN}@github.com/".insteadOf https://github.com/
+find . -name 'token=abc1*'
+find . -name "*.pem" -exec grep -l 'password=abc1x' {} +
+history | grep 'password=abc12x'
+journalctl | grep "token=abc12x"
+ps aux | grep -- '--token=abc12x'
+pkill -f 'app1 --token=abc12x'
+[[ $1 == password=* ]]
+[ "$token" = "abc12x" ]
+test "$password" != x1y2z
+case $a in token=*) ;; esac
+hg log -pr 5
+hg import -p1 a.patch
+svn diff -p1
+hg export -p tip1
+mongosh -p 27017
+mkpasswd bob
+mkpasswd -l 20 -d 3
+mkpasswd -m sha512crypt
+openssl passwd -6
+openssl passwd -6 -stdin
+openssl passwd -salt abc1 -stdin
+openssl enc -aes-256-cbc -pass env:PASS1 -in a
+openssl rand -hex 32
+openssl req -newkey rsa:2048 -passout pass:$PASS
+aws configure get aws_secret_access_key --profile prod2
+aws configure set region eu-west-1 --profile prod2
+aws configure set aws_secret_access_key "$SECRET1"
+aws secretsmanager create-secret --name db1 --secret-string file://s1.json
+aws secretsmanager get-secret-value --secret-id prod1/db2 --query SecretString
+aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 12.dkr.ecr.us-east-1.amazonaws.com
+aws sts get-session-token --serial-number arn:aws:iam::12:mfa/ada1 --token-code 123456
+aws lambda update-function-configuration --function-name f1 --environment "Variables={TOKEN_TABLE=t1,SECRET_NAME=db1}"
+aws ssm put-parameter --name /a1/password --type SecureString --value "$PW"
+bw login ada@example.org
+bw unlock --passwordenv BW_PASS1
+bw login --apikey
+cloudflared service install --config a1.yml
+ngrok config add-authtoken $TOKEN1
+npm config set //registry.npmjs.org/:_authToken '${NPM_TOKEN}'
+npm config set registry https://r1.example.org
+npm token create --read-only
+npm ci --integrity sha512-abc123DEF456ghi789
+docker build --secret id=npm1,src=.npmrc .
+docker run -e PASSWORD_FILE=/run/secrets/p1 app1
+docker run -e TOKEN -e SECRET app1
+docker run -e TOKEN=$TOKEN1 app1
+docker run --name login1 -p 8080:80 nginx
+docker run --rm -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+docker secret create db1 ./db1.txt
+docker secret inspect token1
+docker service create --secret source=token1,target=/run/t1 app1
+docker compose --profile token1 up
+docker login -u ada1 registry1.example.org
+docker logs app1 2>&1 | grep -i 'password: '
+docker exec -it db1 mysql -uroot -p
+docker exec db1 sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" shop1'
+docker exec db1 bash -c "mysqladmin --password=\"\$(cat /run/secrets/db1)\" ping"
+docker inspect --format '{{.Config.Env}} token={{.Id}}' app1
+docker ps --format 'token={{.ID}}'
+mysql -uroot -p shop1
+mysql -h db1 -P 3307 -u ada1 -p
+mysql -e "select user, password from users1"
+mysql -e "UPDATE users SET password=MD5(RAND()) WHERE id=1"
+mysql -e "ALTER USER 'ada1' IDENTIFIED BY '$PW'"
+psql -c "select token from t1 where id=5"
+psql "host=db1 user=ada1 password=$PW1"
+psql postgres://ada1@db1/shop1
+psql "postgres://ada1:${PW1}@db1/shop1"
+redis-cli -a "$REDIS1" ping
+redis-cli set token:1 ab1cd2
+kubectl create secret generic db1 --from-file=password=./pw1.txt
+kubectl create secret generic db1 --from-literal=password=$PW1
+kubectl create secret generic db1 --from-literal=password="$(openssl rand -hex 16)"
+kubectl create secret generic db1 --from-env-file=app1.env
+kubectl create secret tls tls1 --cert=a1.crt --key=a1.key
+kubectl get secret db1 -o jsonpath='{.data.password}' | base64 -d
+kubectl get secret -l app=token1
+kubectl create token sa1 --duration=1h
+kubectl config set-credentials ada1 --token=$(cat t1)
+kubectl patch secret db1 -p '{"data":{"password":"'$B64'"}}'
+kubectl set env deploy/app1 SECRET_NAME=db1 TOKEN_TTL=1h
+kubectl label secret db1 token=v1beta1
+kubectl annotate pod p1 token-rotated=2024-01-01
+helm install a1 c1 --set auth.existingSecret=app-db2
+helm install a1 c1 --set image.pullSecrets[0].name=regcred1
+helm install a1 c1 --set auth.password=$PW1
+helm install a1 c1 --set token.enabled=true,password.length=16
+helm template a1 --set 'secret.name=db1'
+helm upgrade a1 c1 --set auth.secretKeyRef.name=db1,auth.secretKeyRef.key=pw1
+az webapp up -n site1 -p MyPlan1
+az login --service-principal -u app1 -p $PW1 --tenant t1
+az login --use-device-code
+az keyvault secret set --name db1 --vault-name kv1 --file a1.txt
+az keyvault secret show --id https://kv1.vault.azure.net/secrets/db1
+az storage blob list --account-name st1 --auth-mode login
+az storage blob list --account-name st1 --account-key $KEY1
+az storage blob list --connection-string "$CONN1"
+az vm create -n vm1 --admin-username ada1 --generate-ssh-keys
+az functionapp config appsettings set --settings "TOKEN=@Microsoft.KeyVault(SecretUri=https://kv1.vault.azure.net/secrets/t1/)"
+gcloud secrets create token1 --data-file=t1.txt
+gcloud run deploy app1 --set-secrets=TOKEN=token1:latest,PASS=db1:3
+gcloud run deploy app1 --update-secrets=DB_PASSWORD=db-pass1:latest
+gcloud auth activate-service-account --key-file=k1.json
+gcloud config set auth/access_token_file /tmp/t1
+gcloud sql users create ada1 --instance=db1 --password="$PW1"
+gcloud secrets versions access 3 --secret=token1
+terraform apply -var "db_password=$PW1"
+terraform apply -var 'token=${file("t1.txt")}'
+terraform plan -var secret_name=db1 -var token_ttl=24h
+terraform import module.db1.random_password.pw1 abc1
+terraform output -raw db_password1
+terraform state show 'random_password.db["app1"]'
+ansible-playbook site1.yml -e "db_password={{ vault_pw1 }}"
+ansible-playbook site1.yml --vault-password-file ~/.v1
+ansible all -m user -a "name=ada1 password={{ 'x' | password_hash('sha512') }}"
+ansible-vault encrypt_string --name db_password1
+op read op://vault1/item2/password
+op run --env-file=a1.env -- ./run1
+op item get db1 --fields password
+MYPASS=$(op read op://v1/i1/password) ./run1
+export TOKEN=$(cat ~/.t1)
+export TOKEN=`cat ~/.t1`
+export PASSWORD_STORE_DIR=~/.p1
+export SECRET_KEY_FILE=/etc/k1
+export GPG_TTY=$(tty)
+export TOKENIZERS_PARALLELISM=false
+export MAX_TOKENS=4096
+export AWS_PROFILE=prod1
+export SSH_KEY=~/.ssh/id_ed25519
+SSH_KEY=id_ed25519 ./run1
+read -s -p "password: " PW1
+read -rsp $'token1: \n' T1
+export PASSWORD="$1"
+TOKEN=${1:?token1 missing}
+TOKEN=${TOKEN:-dev1token}
+PASS=1 ./run1
+PASSES=3 ./run1
+pass show web/token1
+pass insert -m db/password1
+pass generate web/site1 24
+gopass show -o db/password1
+gpg --passphrase '' --quick-gen-key ada1
+gpg --batch --passphrase-file p1.txt -d a.gpg
+gpg --passphrase-fd 0 -c f1
+ssh-keygen -t ed25519 -N '' -f k1
+ssh-keygen -t ed25519 -N "" -C ada1@h1
+ssh-keygen -y -P "" -f k1
+sshpass -f p1.txt ssh h1
+sshpass -e ssh h1
+sshpass -p "$PW1" ssh h1
+zip -e a1.zip f1
+unzip -p a1.zip b1.txt
+unzip -P "$PW1" a1.zip
+7z a -p a1.7z f1
+7z x -p"$PW1" a1.7z
+rar a -hp a1.rar f1
+rsync -avz --password-file=p1 a b
+wget --password="$PW1" https://x.org
+wget --ask-password https://x.org
+http -a ada1 x.org
+http POST x.org token=$T1
+http x.org token==abc page==2
+ldapsearch -x -W -D cn=ada1
+ldapsearch -x -w "$PW1" -D cn=ada1
+ldapsearch -y p1.txt
+smbclient //h1/s1 -U ada1
+smbclient -U "ada1%$PW1" //h1/s1
+rdesktop -u ada1 -p - h1
+xfreerdp /u:ada1 /p:"$PW1" /v:h1
+snmpwalk -v2c -c public 10.0.0.1
+snmpwalk -v2c -c $C1 10.0.0.1
+useradd -m -p "$(openssl passwd -6 "$PW")" bob
+usermod -p '!' bob
+useradd -p '*' bob
+nmcli dev wifi connect net1 --ask
+nmcli connection modify a1 wifi-sec.key-mgmt wpa-psk
+nmcli dev wifi connect net1 password "$PW1"
+wpa_passphrase net1
+networksetup -setairportnetwork en0 net1
+security find-generic-password -a ada1 -s svc1 -w
+security add-generic-password -a ada1 -s svc1 -w "$PW1"
+security unlock-keychain -p "$PW1" build1.keychain
+keytool -genkey -storepass "$PW1" -alias a1
+keytool -list -keystore k1.jks
+echo "$PW1" | sudo -S ls
+echo y | docker login
+echo $T1 | gh auth login --with-token
+gh auth login --with-token < t1.txt
+gh auth token
+gh secret set TOKEN1 --body "$T1"
+gh secret set TOKEN1 < t1.txt
+gh secret list
+gh api graphql -f query='query{viewer{login}}'
+glab auth login --token $T1
+heroku config:set WEB_CONCURRENCY=2
+heroku config:get TOKEN1
+fly secrets list -a app1
+fly secrets set TOKEN=$T1
+fly tokens create deploy -a app1
+doctl auth init -t $T1
+twine upload -u __token__ -p $T1 dist/*
+twine upload dist/a-1.0-py3.whl
+pip install --index-url https://${T1}@r1.org/simple a1
+pip config set global.index-url https://r1.org
+python manage.py createsuperuser --username ada1
+python -c "import secrets; print(secrets.token_hex(16))"
+python3 -c "print('password=%s' % x1)"
+node -e "console.log('token=' + t1)"
+uuidgen | tr -d - 
+date +"token=%Y%m%d"
+stat -c 'token=%n' f1
+cryptsetup luksOpen /dev/sda1 c1
+cryptsetup open --key-file k1 /dev/sda1 c1
+restic -r r1 --password-file p1 backup .
+RESTIC_PASSWORD_COMMAND='pass show r1' restic backup .
+borg create --encryption=repokey-blake2 r1
+kinit ada1@CORP.EXAMPLE
+kinit -kt k1.keytab ada1
+pytest -k "token1 or password2"
+pytest tests/test_token.py::test_password1
+go test -run 'TestToken1/password=ok1'
+cargo test token1
+make TOKEN_FILE=t1 deploy1
+make deploy PASSWORD=$PW1
+vim config/secrets1.yml
+code ~/projects/token1
+cat password1.txt
+less /var/log/token1.log
+ls secret1 token2
+cp token1 token2
+chmod 600 password1.txt
+systemctl restart token1.service
+docker pull mysql:8.0.36
+brew install pass-otp1
+apt install libpam-pwquality1
+tail -f a1.log | grep --line-buffered 'secret='
+trivy fs --scanners secret,vuln1 .
+gitleaks detect --redact
+trufflehog git file://. --only-verified
+consul kv put app1/token_ttl 30s
+consul kv get app1/password1
+etcdctl get /app1/token
+nats-server --user ada1 --pass $PW1
+rabbitmqctl list_users
+rabbitmqctl change_password ada1 "$PW1"
+influx auth create --org o1 --read-buckets
+clickhouse-client --password "$PW1"
+clickhouse-client --ask-password
+cqlsh -u ada1 -p "$PW1" h1
+mosquitto_pub -h h1 -u ada1 -P "$PW1" -t t1 -m m1
+ipmitool -H h1 -U ada1 -f p1.txt power status
+rclone obscure -
+rclone config create r1 s3 env_auth=true
+rclone copy a r1:b1
+aria2c --rpc-secret=$S1 --enable-rpc
+tailscale up --authkey=$K1
+tailscale up --auth-key=file:/etc/k1
+wg genkey | tee private1.key | wg pubkey
+certbot certonly --dns-cloudflare-credentials c1.ini
+lpass show --password web1
+kubeseal --format yaml < s1.yaml
+sops -d s1.enc.yaml
+sops --set '["password"] "'$PW1'"' s1.yaml
+age -d -i k1.txt a.age
+circleci setup --token $T1
+travis encrypt TOKEN=$T1
+stripe listen --api-key $K1
+psexec.py corp/ada@h1
+psexec.py -k -no-pass corp/ada@h1
+secretsdump.py -just-dc corp/ada1@h1
+xargs -I{} curl -u a:{} https://x.org
+parallel 'curl -H "token: {}" x.org' ::: a1 b2
+for t in $(cat t1); do curl -H "token: $t" x.org; done
+expect -c 'expect "password:"; send "$env(PW1)\r"'
+tr -dc A-Za-z0-9 < /dev/urandom | head -c 24
+ssh h1 'grep "password=" /etc/a1.conf'
+ssh h1 "sudo sed -i 's/token=.*/token=new1val/' /etc/a1"
+ssh ada1@h1 -p 2222 'mysql -p shop1'
+ssh h1 "export TOKEN=$T1; ./run1"
+watch -n1 'grep token=abc12x log1'
+chpasswd < users1.txt
+echo "ada1:$PW1" | sudo chpasswd
+sudo passwd ada1
+logger "token=rotated1 ok"
+notify-send 'password: changed1'
+openssl s_client -connect h1:443 -servername s1
+curl -X POST -F "password=<p1.txt" x.org
+curl --data-urlencode "password@p1.txt" x.org
+curl -d "password=$(cat p1)" x.org
+curl -d '{"token_type":"bearer1"}' x.org
+curl -d '{"password_hash":"abc1def2"}' x.org
+curl -d '{"prompt":"token: a1"}' x.org
+for i in 1 2 3; do echo "token $i"; done
+while read -r user password; do echo "$user"; done < users1.txt
+if [ -z "$TOKEN" ]; then echo "token: missing1"; fi
+echo "Enter password: "; read -r pw1
+echo -n "password: "
+echo "Password set to default1"
+echo 'export TOKEN=...' >> ~/.zshrc
+echo "TOKEN=$(openssl rand -hex 32)" >> .env
+echo "SECRET_KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(50))')" >> .env
+cat <<< "$TOKEN1"
+unset TOKEN PASSWORD1
+env | grep TOKEN
+env -u TOKEN1 ./run1
+printenv API_KEY1
+set | grep -i password1
+declare -p TOKEN1
+readonly SECRET_NAME=db1
+local token=$1
+alias tok='pass show web/token1'
+alias gettoken="curl -s https://x.org/token1 | jq -r .token"
+function token() { cat ~/.t1; }
+PS1='\u@\h:\w token1\$ '
+export LESS_TERMCAP_mb=$'\e[1;31m'
+export PASSWORD_LENGTH=24
+export KEY_REPEAT=25
+export SESSION_MANAGER=local/h1
+export XDG_SESSION_ID=c2
+export SSH_AUTH_SOCK=/run/user/1000/a1
+export AUTH_TYPE=oauth2
+export OAUTH_TOKEN_URL=https://a1.org/t1
+export CREDENTIALS_DIRECTORY=/run/c1
+export JWT_ALGORITHM=RS256
+export PASSWORD_HASHERS=argon2id
+export SECRET_BACKEND=vault2
+export TOKEN_BUDGET=8k
+export KEYCLOAK_VERSION=24.0.1
+export TF_VAR_region=eu-west-1
+curl -X POST https://x.org/oauth/token -d 'grant_type=client_credentials&scope=read1'
+curl -H "X-CSRF-Token: $csrf1" https://x.org
+curl -H "Content-Type: application/json; token=none1" https://x.org
+curl -H 'Accept: application/vnd.token.v2+json' https://x.org
+curl https://x.org/reset-password?user=ada1
+curl https://x.org/v1/tokens/abc1def2
+curl -G --data-urlencode 'query=sum(rate(token_total1[5m]))' https://x.org
+curl -sS https://x.org/install.sh | TOKEN_DIR=/tmp/t1 sh
+curl --cert c1.pem --key k1.pem https://x.org
+curl --cert c1.p12:$PASS1 https://x.org
+curl --netrc-file n1 https://x.org
+curl -u :$PAT1 https://x.org
+curl -u "x:$T1" https://x.org
+curl -b 'lang=en1; theme=dark2' https://x.org
+curl -b "session=$S1" https://x.org
+curl -c jar1 -b jar1 https://x.org
+wget --header="Authorization: token $T1" https://x.org
+wget -O token1.txt https://x.org
+git clone https://oauth2:$T1@gitlab.com/a/b1.git
+git clone https://github.com/ada/password-store1.git
+git clone https://token@github.com/ada/b1
+git push https://$USER1:$T1@x.org/a.git
+git checkout -b fix/token-refresh2
+git branch -D password-reset3
+git show abc1234:config/secret1.yml
+git stash push -m "token=wip1abc"
+git diff HEAD~1 -- src/token1.rs
+git config user.signingkey ABCDEF1234567890
+git config --get-regexp 'token.*'
+git blame -L10,20 password1.py
+git commit --message='fix: password=Abc12x is no longer logged'
+gh pr create --title "token: v2abc" --body "password: Abc12x"
+gh pr create -t 'password=x1y2z3' -b 'see secret=x1y2z3'
+gh release create v1 --notes 'token=abc1def rotated'
+gh workflow run a.yml -f token_id=abc1
+gh variable set TOKEN_TTL --body 30m
+gh auth refresh -s read:packages
+glab mr create -t 'api_key=abc1de docs'
+hub issue create -m 'password: x1y2z3'
+jira issue create -s'password=x1y2z' -pABC
+npm run test -- --grep "token=abc1x"
+npm install jsonwebtoken@9.0.2 passport1
+npm view token-types1 version
+npx create-app1 --token-type jwt2
+yarn add csurf-token2
+pnpm add -D @types/passport2
+pip install django-rest-passwordreset==1.3.0
+pip download token-bucket==0.3.0
+cargo add secrecy@0.8 password-hash@0.5
+cargo run -- --password-stdin
+go get github.com/golang-jwt/jwt/v5
+go run . -token-file t1
+gem install devise-token_auth2
+composer require laravel/passport:^12
+mvn test -Dtest=TokenServiceTest1#password2
+mvn -Dtoken.ttl=30m1 package
+gradle build -PtokenVersion=1.2.3a
+java -Djavax.net.ssl.trustStorePassword=changeit -jar a1.jar
+java -jar jenkins-cli1.jar -s http://h1 -auth @t1
+make -j8 V=1 PASS=1
+cmake -DTOKEN_SIZE=256k ..
+docker run -v secret1:/run/secrets app1
+docker run --env-file e1.env app1
+docker run -e "TOKEN=${TOKEN:?no1}" app1
+docker run -e SECRET_KEY_BASE -e KEY_FILE=/k1 app1
+docker run -l token=v2abc1 app1
+docker run --name pass1 -h secret2 app1
+docker run --mount type=secret,id=token1 app1
+docker run mysql:8 --default-authentication-plugin=mysql_native_password
+docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:16
+docker run -it --rm mysql:8 mysql -hdb1 -uroot -p
+docker run -d --name mariadb1 -p3307:3306 mariadb:11
+docker run -d --name redis1 -p6379:6379 redis:7 redis-server --appendonly yes
+docker run --name mongo1 -p27017:27017 -d mongo:7 --auth
+docker compose run --rm -p3306:3306 mysql
+docker compose -f a1.yml -p login2 up
+docker compose exec db1 mysql -uroot -p
+docker compose exec -T db1 pg_dump -U ada1 -Fc shop1
+docker network create token1
+docker tag app1 r1/token:v1.2a
+docker context create c1 --docker host=ssh://ada1@h1
+podman run -d --name mysql2 -p3306:3306 mysql:8
+podman secret create token1 -
+podman login --authfile a1.json r1
+kubectl get pods -l 'token in (a1,b2)'
+kubectl get secrets -A --field-selector type=kubernetes.io/tls
+kubectl create sa token1
+kubectl create cm c1 --from-literal=token_ttl=30m1
+kubectl create cm c1 --from-literal=password_policy=min8a
+kubectl create secret generic s1 --from-literal=username=ada1
+kubectl create secret generic s1 --from-literal=token=$(cat t1)
+kubectl create secret docker-registry r1 --docker-server=r1.org --docker-username=ada1 --docker-password=$PW1
+kubectl delete secret token1abc -n n1
+kubectl describe secret sh.helm.release.v1.a1.v2
+kubectl exec -it p1 -- env TOKEN_DIR=/t1 sh
+kubectl exec -it p1 -- psql -U ada1 -d shop1 -c 'select password from u1'
+kubectl exec p1 -- mysql -uroot -p$MYSQL_ROOT_PASSWORD -e 'show tables'
+kubectl run c1 --rm -it --image=curlimages/curl:8.7.1 -- -H "token: $T1" x.org
+kubectl port-forward svc/login1 -p 8080:80
+kubectl config set-context c1 --user=token1
+kubectl create token default --audience=vault2
+kubectl logs p1 | grep 'token=abc1x'
+kubectl wait --for=jsonpath='{.data.token}' secret/s1
+kustomize edit add secret s1 --from-file=token1.txt
+kustomize edit set image a=r1/token:v3b2
+helm repo add r1 https://charts.r1.org/token2
+helm repo add r1 https://x.org --username ada1 --password "$PW1"
+helm get values a1 | grep password1
+helm install a1 b1 --set global.imagePullSecrets={reg1}
+helm install a1 b1 --set secretName=tls1 --set tokenSecretRef=db1key
+helm install a1 b1 --set-string auth.tokenTTL=30m1
+helm upgrade a1 b1 --set postgresql.auth.secretKeys.adminPasswordKey=pg1pw
+helm upgrade a1 b1 --set adminPasswordSecret=grafana1 --reuse-values
+helm upgrade a1 b1 -f secrets1.yaml --set admin.existingSecret=graf1
+helm upgrade a1 b1 --set ingress.tls[0].secretName=a1-tls
+aws iam create-access-key --user-name ada1
+aws iam update-login-profile --user-name ada1 --password "$PW1"
+aws iam list-access-keys --user-name ada1 --query 'AccessKeyMetadata[0].AccessKeyId'
+aws kms encrypt --key-id alias/token1 --plaintext fileb://p1
+aws kms decrypt --ciphertext-blob fileb://c1 --query Plaintext
+aws logs filter-log-events --log-group-name g1 --filter-pattern 'password=abc1x'
+aws dynamodb query --table-name tokens1 --key-condition-expression 'pk = :token1'
+aws s3 ls s3://token-bucket1/secret2/
+aws s3 presign s3://b1/token1.txt --expires-in 3600
+aws secretsmanager list-secrets --next-token $N1
+aws secretsmanager update-secret --secret-id prod1/db1 --secret-string "$(cat s1.json)"
+aws secretsmanager rotate-secret --secret-id a1b2/token
+aws rds modify-db-instance --db-instance-identifier d1 --manage-master-user-password
+aws cognito-idp admin-set-user-password --user-pool-id us-east-1_a1B2c3 --username ada1 --password "$PW1" --permanent
+aws eks get-token --cluster-name c1
+aws eks update-kubeconfig --name prod1 --region eu-west-1
+aws ec2 describe-instances --next-token $T1 --max-items 5
+aws ecs register-task-definition --cli-input-json file://t1.json
+aws configure list --profile token1
+gcloud auth login --cred-file=c1.json
+gcloud auth print-identity-token --audiences=https://a1.run.app
+gcloud compute instances create vm1 --metadata=token-ttl=30m1,startup-script-url=gs://b1/s1
+gcloud container clusters create c1 --database-encryption-key=projects/p1/locations/l1/keyRings/r1/cryptoKeys/k1
+gcloud functions deploy f1 --set-secrets 'API_KEY=apikey1:latest'
+gcloud kms keys create key1 --keyring ring1 --location global --purpose encryption
+gcloud iam service-accounts keys create k1.json --iam-account sa1@p1.iam.gserviceaccount.com
+gcloud beta secrets add-iam-policy-binding token1 --member user:ada1@x.org --role r1
+gcloud builds submit --substitutions=_TOKEN_NAME=t1abc
+az account get-access-token --resource https://vault.azure.net
+az acr login --name reg1 --expose-token
+az acr token create -n token1 -r reg1 --scope-map m1
+az ad app credential reset --id a1b2c3d4-1111-2222-3333-444455556666
+az vmss create -g g1 -n c1 --service-principal a1b2 --client-secret $S1
+az keyvault secret set --vault-name kv1 --name password2 --value "$PW1"
+az keyvault secret set --vault-name kv1 -n db1 --file p1.txt
+az network vpn-connection shared-key update --connection-name c1 -g g1 --value "$K1"
+az sql server create -n s1 -g g1 -l westus -u ada1 -p "$PW1"
+az sql db create -g g1 -s s1 -n db1 --service-objective S0
+az storage account generate-sas --account-name st1 --services b --expiry 2030-01-01
+az webapp create -g g1 -p plan2 -n site1 --runtime 'NODE:20'
+az webapp deployment user set --user-name ada1
+az functionapp create -g g1 -p MyPlan2 -n f1 -s st1
+az vm create -n vm1 --admin-password "$PW1" --image Ubuntu2204
+az group list --query "[?tags.token=='abc1x']"
+terraform init -backend-config=token1.hcl
+terraform init -backend-config="password=$PW1"
+terraform plan -out=token1.tfplan -target=vault_token.t1
+terraform apply -var='secret_arn=arn:aws:secretsmanager:eu-west-1:12:secret:db1-Ab12Cd'
+terraform apply -var password_length=16a
+terraform state rm 'aws_secretsmanager_secret.token1'
+terraform workspace select token1
+terraform console <<< 'random_password.p1.result'
+terragrunt run-all plan --terragrunt-source-map token=a1b2
+tofu apply -var-file=secret1.tfvars
+pulumi config set --secret dbPassword "$PW1"
+pulumi config set aws:profile token1
+packer build -var 'ssh_password={{user `pw1`}}' t1.json
+vagrant ssh -c 'cat /etc/token1'
+ansible-playbook a1.yml --tags token,password2 --ask-become-pass
+ansible-playbook a1.yml -e token_ttl=30m1 -e @vault1.yml
+ansible h1 -m debug -a 'var=vault_token1'
+ansible h1 -m lineinfile -a "path=/etc/a1 regexp='^password=' line='password={{ pw1 }}'"
+ansible-vault view group_vars/all/secret1.yml
+chef-client -j token1.json
+puppet agent --test --noop --token-file t1
+consul acl token create -policy-name p1
+consul kv put a1 '{"token_ttl":"30m1"}'
+consul kv delete app1/secret2
+nomad var put nomad/jobs/a1 ttl=30m1
+vault read auth/token/lookup-self
+vault token create -policy=p1 -ttl=30m -display-name=token1
+vault token revoke -accessor a1b2c3
+vault kv metadata get secret/token1
+vault kv get secret/data/app1
+vault kv put secret/app1 @data1.json
+vault kv put secret/app1 token=@t1.txt
+vault kv patch secret/app1 password=-
+vault auth enable -path=token2 userpass
+vault auth tune -token-type=batch1 userpass/
+vault write auth/token/roles/r1 token_period=30m1 allowed_policies=p1
+vault write pki/issue/r1 common_name=a1.org ttl=24h1
+vault write transit/encrypt/k1 plaintext=$(base64 <<< a1)
+vault operator unseal
+vault operator init -key-shares=5 -key-threshold=3
+vault secrets enable -version=2 kv
+boundary authenticate password -login-name ada1
+step ca token h1.org --key k1.json
+cosign sign --key cosign1.key r1/a1:v1
+cosign generate-key-pair k8s://n1/token1
+minisign -Sm f1 -s k1.key
+ssh -i ~/.ssh/id_ed25519 -o PasswordAuthentication=no h1
+ssh -o PreferredAuthentications=password ada1@h1
+ssh -o "SetEnv TOKEN_DIR=/t1" h1
+ssh h1 'cat /etc/secret1 | grep token='
+ssh h1 "docker logs app1 | grep -o 'token=[^ ]*'"
+ssh h1 'mysql -u root -p"$PW1" -e "show tables"'
+ssh-copy-id -i k1.pub ada1@h1
+ssh-add --apple-use-keychain ~/.ssh/id_rsa2
+ssh-keygen -t rsa -b 4096 -C "token1@h1"
+ssh-keygen -p -f ~/.ssh/id_rsa2
+scp token1.txt ada1@h1:secret2/
+sftp -oPort=2222 ada1@h1
+rsync -e 'ssh -i k1' token1 h1:p2
+mysqldump -u root -p --databases shop1 > d1.sql
+mysqldump --defaults-extra-file=~/.my1.cnf shop1
+mysql --login-path=token1 shop1
+mysql -u ada1 -p"$(cat ~/.pw1)" shop1
+mysql -u ada1 -p$(pass db1) shop1
+mysql -u ada1 --password shop1
+mysql -N -e "select count(*) from tokens where token='abc1x'" shop1
+mysqladmin -u root password
+mysqladmin -u root -p password
+mysql_secure_installation -p
+mariadb -u ada1 -p shop1 -P3307
+psql -U ada1 -W shop1
+psql -c "\\password ada1"
+psql -c "alter role ada1 password :'pw1'"
+psql -c "update u1 set password_hash = crypt('x', gen_salt('bf'))"
+psql -c "select * from t1 where token is null"
+psql "service=token1"
+pg_dump -Fc -f token1.dump "$DATABASE_URL"
+pg_restore -d shop1 -t passwords2 d1.dump
+createuser -P ada1
+sqlite3 a1.db "select password from u1 where id=5"
+sqlite3 a1.db "update u1 set token='$T1' where id=5"
+mongosh --eval 'db.auth("ada1", passwordPrompt())'
+mongosh -u ada1 -p
+mongosh -u ada1 -p "$PW1" --authenticationDatabase admin
+mongodump --uri="mongodb://ada1:${PW1}@h1/shop1"
+redis-cli --askpass
+redis-cli config get requirepass
+redis-cli --scan --pattern 'token:*1'
+redis-cli del session:abc1def
+etcdctl user add ada1 --interactive=true
+nats req secret.get1 '{}'
+kafka-configs.sh --alter --add-config 'SCRAM-SHA-512=[password={{pw1}}]' --entity-name ada1
+sudo -u token1 ls
+sudo -k
+sudo -S -k
+sudo cat /etc/shadow1
+sudo htpasswd -c /etc/h1 ada1
+htpasswd -B f1 ada1
+htpasswd -nB ada1
+openssl pkcs12 -in a1.p12 -out a1.pem -nodes -passin file:p1
+openssl pkcs12 -export -in a1.crt -inkey a1.key -out a1.p12 -passout env:PW1
+openssl rsa -in k1.pem -out k2.pem
+openssl dgst -sha256 -hmac "$K1" f1
+openssl passwd -1 -salt a1b2c3
+openssl enc -d -aes-256-cbc -pbkdf2 -kfile p1 -in a1
+openssl x509 -in c1.pem -noout -subject -passin stdin
+gpg --armor --export-secret-keys ABCDEF1234567890
+gpg --batch --yes --pinentry-mode loopback --passphrase-file p1 -d a1.gpg
+gpg --recv-keys 0xABCDEF1234567890
+gpg --edit-key ada1@x.org passwd quit
+age-keygen -o k1.txt
+pass edit web/token1
+pass git push origin main1
+keepassxc-cli show -a password db1.kdbx web1
+bw get password web1
+bw list items --search token1
+op signin --account a1
+op item create --category=login --title=web1 --generate-password=20,letters
+secret-tool store --label='token1' service a1
+security find-internet-password -s x1.org -g
+security delete-generic-password -s token1
+defaults write com.a1 tokenRefresh -int 30
+keyring get system1 ada1
+xclip -sel c < token1.txt
+qrencode -t ansi 'WIFI:S:n1;T:WPA;P:'"$PW1"';;'
+wpa_cli -i wlan0 status
+nmcli -s -g 802-11-wireless-security.psk c show n1
+nmcli c mod n1 wifi-sec.psk-flags 1
+iwctl --passphrase "$PW1" station w1 connect n1
+hashcat -m 0 -a 0 h1.txt words1.txt
+john --wordlist=w1.txt --format=raw-md5 h1.txt
+hydra -L u1.txt -P p1.txt ssh://h1
+nmap --script http-auth --script-args 'token=a1b2' h1
+ffuf -w w1.txt -u 'https://x.org/?token=FUZZ'
+sqlmap -u 'https://x.org/?token=1' --batch
+tcpdump -A -s0 'port 80' | grep 'password='
+tshark -Y 'http.request.uri contains "token=abc1x"'
+strings a1.bin | grep -i passw0rd
+diff <(cat token1) <(cat token2)
+sort -t= -k2 token1.env
+cut -d= -f2 token1.env
+tr '=' ':' < token1.env
+sha256sum token1.txt
+base64 -d <<< "$SECRET1" | jq .
+basename /run/secrets/token1
+tar czf secret1.tgz secret1/
+ln -s ~/.secret1/token2 ~/.t1
+mount -t cifs //h1/s1 /mnt -o credentials=/etc/c1,uid=1000
+mount -t cifs //h1/s1 /mnt -o username=ada1,password=$PW1
+mount -t nfs h1:/token1 /mnt
+cryptsetup luksAddKey /dev/sda2 k1
+cryptsetup luksFormat --type luks2 /dev/sda2
+zfs load-key -L file:///k1 p1/token
+restic -r s3:s3.amazonaws.com/b1 snapshots
+systemctl show-environment | grep TOKEN1
+systemd-creds encrypt --name=token1 - c1.cred
+systemd-ask-password 'token1:'
+crontab -l | grep token1
+osascript -e 'display dialog "password: a1b2"'
+launchctl setenv TOKEN_DIR /t1
+xcrun notarytool submit a1.zip --keychain-profile token1
+xcrun altool --validate-app -f a1.ipa -u ada1 -p @keychain:AC_PASSWORD1
+xcrun altool -u ada1 -p "@env:PW1" --list-apps
+codesign -s 'Developer ID1' a1.app
+fastlane match development --readonly token:abc1
+flyctl auth token
+vercel env add TOKEN production
+vercel --token "$T1" deploy
+netlify env:set TOKEN_TTL 30m1
+wrangler secret put TOKEN1
+firebase functions:config:set a1.token="$T1"
+supabase link --project-ref abcdefghijkl1
+heroku config:set TOKEN="$T1" -a a1
+heroku pg:credentials:url DATABASE1
+datadog-ci sourcemaps upload --service token1
+sentry-cli releases new token@1.2.3
+sentry-cli --auth-token "$T1" info
+snyk auth "$T1"
+sonar-scanner -Dsonar.token=$T1
+codecov -t "$T1" -f c1.xml
+cargo login
+cargo publish --token "$T1"
+twine check dist/a1.whl
+poetry config pypi-token.pypi "$T1"
+poetry add python-jose1
+uv publish --token "$T1"
+uv add token-utils2
+conda install -c c1 tokenizers2
+rails credentials:edit --environment production1
+rails g migration AddTokenToUsers token:string:uniq
+rails runner 'User.first.update(password: ENV["PW1"])'
+rake db:seed TOKEN_COUNT=5a
+php artisan make:model PasswordReset1 -m
+php artisan passport:client --password
+php -r 'echo password_hash("a1", PASSWORD_BCRYPT);'
+symfony console secrets:set TOKEN1
+python manage.py changepassword ada1
+python -m pytest -k 'password and not token2'
+python -c 'import getpass; password=getpass.getpass()'
+python -c "print(open('token1.txt').read())"
+python3 -m http.server --directory token1
+python3 a1.py --tokenizer bert-base1 --max-tokens 4k
+python3 train1.py --pad_token_id 50256 --bos_token '<s1>'
+node -p 'process.env.TOKEN1'
+node a1.js --token-ttl=30m1
+deno run --allow-env=TOKEN1 a1.ts
+bun test token1.test.ts
+jest -t 'password: a1b2 fails'
+cypress run --env token_type=v2ab
+playwright test --grep "token=a1b2"
+ruby -e 'puts ENV["TOKEN1"]'
+irb -r ./token1
+lua -e 'print("token=" .. 1)'
+tmux new -s token1
+tmux set -g status-right 'token=a1b2'
+screen -S secret1
+vim +/password= a1.conf
+nvim -c '%s/token=.*/token=a1b2/' a1
+emacs token1.el
+subl secret1.txt
+open https://x.org/?token_type=v2ab
+xdg-open 'https://x.org/reset?user=ada1'
+say 'password: a1b2c3'
+lsof -i :3306 | grep mysql1
+ss -tlnp | grep 6379
+ps -ef | grep 'mysql -p'
+kill $(pgrep -f token1)
+pkill -f 'password=a1b2'
+strace -e trace=openat cat token1
+time curl https://x.org/token1
+nohup ./a1 --secret-file s1 &
+timeout 5 nc h1 3306
+nc -zv secret1 443
+dig TXT _token1.x.org
+whois password1.org
+traceroute token1
+ping -c1 secret1
+watch -n5 'kubectl get secret token1'
+history -d 512
+fc -l -5 | grep password=a1b2
+!mysql
+sudo !!

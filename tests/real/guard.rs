@@ -199,13 +199,63 @@ fn a_guarded_bash_loses_no_other_command() {
             terminal.enter("echo four");
             terminal.enter(&format!("mysql -p{secret}"));
             terminal.enter("echo five");
-            terminal.enter("echo six");
+            // This saves the secret, and the lines after it are not saved yet.
+            let lines = [
+                &format!("mysql -p{secret}; history -a"),
+                "echo six",
+                "echo seven",
+            ];
+            terminal.enter(&format!("{}{}{}", paste[0], lines.join("\n"), paste[1]));
+            terminal.enter("echo eight");
+            let before = terminal.shown().len();
+            terminal.enter("history");
+            let known = terminal.shown()[before..].to_owned();
+            assert!(!known.contains(&secret), "{settings} {known}");
+            assert!(
+                known.contains("echo old") && known.contains("echo seven"),
+                "{settings} {known}"
+            );
+            assert_eq!(known.matches("echo one").count(), 1, "{settings} {known}");
             terminal.close("exit");
             let saved = home.text(".bash_history");
             assert!(!saved.contains(&secret), "{settings} {saved}");
-            for word in ["old", "one", "two", "three", "four", "five", "six"] {
+            for word in [
+                "old", "one", "two", "three", "four", "five", "six", "seven", "eight",
+            ] {
                 let line = format!("echo {word}\n");
                 assert!(saved.contains(&line), "{settings} {line} {saved}");
+            }
+        }
+    }
+}
+
+/// The first shell saves its commands while the second is open, which had a
+/// secret taken out.
+#[test]
+fn two_guarded_bashes_lose_nothing() {
+    if !has("bash") {
+        return;
+    }
+    for settings in ["", "trap 'history -a' DEBUG"] {
+        for old in ["", "echo old\n"] {
+            let settings =
+                format!("PATH=<P>:$PATH\n{settings}\neval \"$(histsecret guard bash)\"\n");
+            let settings = with_program(&settings);
+            let home = Home::with(&[(".bashrc", &settings), (".bash_history", old)]);
+            let secret = secret(7);
+            let mut first = Terminal::open(&home, "bash -i", shell_marker);
+            let mut second = Terminal::open(&home, "bash -i", shell_marker);
+            for line in ["echo a1", "echo a2", "echo a3"] {
+                first.enter(line);
+            }
+            second.enter(&format!("mysql -p{secret}"));
+            second.enter("echo b1");
+            first.close("exit");
+            second.close("exit");
+            let saved = home.text(".bash_history");
+            assert!(!saved.contains(&secret), "{settings} {saved}");
+            for line in ["echo a1\n", "echo a2\n", "echo a3\n", "echo b1\n", old] {
+                assert!(saved.contains(line), "{settings} {line} {saved}");
             }
         }
     }

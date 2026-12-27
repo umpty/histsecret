@@ -15,8 +15,11 @@ pub(super) struct Program {
     /// - `login+=` is every `name=value` after `login`, whatever the name is, with
     ///   `literal` only in `--from-literal`, and with `?` never certain.
     /// - `+1/` and `+1:` are the password in `user/password@server`.
+    /// - `+1!` is no secret when it is `name=value`, and `+1?` is only certain
+    ///   when it looks like one.
+    /// - `set>key+1` is `key+1` after `set`.
     /// - A sign at the end says which part is secret: all after `:`, `%` or
-    ///   `,`, or `~` for `pass:secret` as openssl has it.
+    ///   `,`, `;` for what has no names and values of its own, or `~` for `pass:secret` as openssl has it.
     pub(super) places: &'static str,
     pub(super) kind: Kind,
 }
@@ -41,7 +44,7 @@ pub(super) const FILE: &str = "encrypt the file again with a new one";
 pub(super) const REGISTRY: &str = "the account at the registry";
 pub(super) const LDAP: &str = "the directory server, with a new password for that entry";
 
-pub(super) static PROGRAMS: [Program; 51] = [
+pub(super) static PROGRAMS: [Program; 52] = [
     program(
         "mysql mysqldump mysqladmin mysqlimport mysqlshow mysqlcheck mysqlslap mysqlbinlog mariadb mariadb-dump mariadb-admin mariadb-import mariadb-show mariadb-check mariadb-binlog mycli mydumper myloader",
         "-p^ --password= --password1= --password2= --password3=",
@@ -79,7 +82,7 @@ pub(super) static PROGRAMS: [Program; 51] = [
     ),
     program(
         "curl",
-        "-u: --user: -U: --proxy-user: --pass --proxy-pass --oauth2-bearer --tlspassword --proxy-tlspassword --aws-sigv4",
+        "-u: --user: -U: --proxy-user: --pass --proxy-pass --oauth2-bearer --tlspassword --proxy-tlspassword",
         "curl-password",
         "Password for a web server",
         ACCOUNT,
@@ -143,7 +146,7 @@ pub(super) static PROGRAMS: [Program; 51] = [
     ),
     program(
         "vault bao",
-        "login+1",
+        "login+1!",
         "vault-token",
         "Vault token",
         "the Vault server, by revoking the token",
@@ -248,14 +251,14 @@ pub(super) static PROGRAMS: [Program; 51] = [
     ),
     program(
         "aws",
-        "aws_secret_access_key+1 aws_session_token+1 --secret-string --master-user-password --admin-user-password",
+        "set>aws_secret_access_key+1 set>aws_session_token+1 --secret-string --master-user-password --admin-user-password",
         "aws-secret",
         "AWS secret",
         "https://console.aws.amazon.com/iam",
     ),
     program(
         "az",
-        "login>-p login>--password sql>-p mysql>-p postgres>-p --account-key --sas-token --connection-string --admin-password",
+        "login>-p login>--password sql>-p mysql>-p postgres>-p --account-key --sas-token --connection-string; --admin-password",
         "azure-secret",
         "Azure secret",
         "https://portal.azure.com",
@@ -316,13 +319,7 @@ pub(super) static PROGRAMS: [Program; 51] = [
         "Bitwarden password",
         "https://vault.bitwarden.com",
     ),
-    program(
-        "twine svn hg",
-        "-p^ --password",
-        "password",
-        "Password",
-        ACCOUNT,
-    ),
+    program("twine", "-p --password", "password", "Password", ACCOUNT),
     program(
         "rclone",
         "obscure+1",
@@ -359,7 +356,7 @@ pub(super) static PROGRAMS: [Program; 51] = [
         ACCOUNT,
     ),
     program(
-        "sqlplus sqlplus64 sqlcl sqlldr expdp impdp exp imp",
+        "sqlplus sqlplus64 sqlcl sqlldr expdp impdp",
         "+1/",
         "oracle-password",
         "Oracle password",
@@ -386,7 +383,14 @@ pub(super) static PROGRAMS: [Program; 51] = [
         "Password of a broker or device",
         ACCOUNT,
     ),
-    program("mkpasswd", "+1", "password", "Password", ACCOUNT),
+    program(
+        "rabbitmqctl",
+        "add_user+2 change_password+2",
+        "broker-password",
+        "Password of a user of RabbitMQ",
+        "rabbitmqctl change_password",
+    ),
+    program("mkpasswd", "+1?", "password", "Password", ACCOUNT),
 ];
 
 /// Programs that read a secret from what is piped into them.

@@ -50,7 +50,7 @@ pub(super) static TOKENS: [Token; 104] = [
         "private-key",
         "Private key",
         "-----begin",
-        r"-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----[\s\S]{20,}?(?:-----END[ A-Z0-9_-]{0,100}-----|\z)",
+        r"-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----(?:\\+[nr]|[\s\x22'])*(?:[A-Za-z-]{4,20}: |[A-Za-z0-9+/=]{16,})[\s\S]*?(?:-----END[ A-Z0-9_-]{0,100}-----|\z)",
         "a new key pair, and take the old public key out wherever it is allowed",
     ),
     token(

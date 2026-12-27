@@ -42,6 +42,27 @@ fn connection(text: &[u8], found: &mut Vec<Found>) {
     }
 }
 
+/// SQL in the word of a command line, which has to have a statement in it.
+pub(super) fn quoted_sql(text: &[u8], found: &mut Vec<Found>) {
+    static STATEMENT: OnceLock<Regex> = OnceLock::new();
+    let statement = STATEMENT.get_or_init(|| {
+        pattern(r"(?i)\b(?:alter|attach|change|create|grant|identified|insert|pragma|select|set|update)\s")
+    });
+    if statement.is_match(text) {
+        sql(text, found);
+    } else {
+        connection(text, found);
+    }
+}
+
+/// Whether the text looks for rows, where a name with a value is a condition.
+pub(super) fn is_question(text: &[u8]) -> bool {
+    static FORM: OnceLock<Regex> = OnceLock::new();
+    let form =
+        FORM.get_or_init(|| pattern(r"(?i)^\s*(?:select|delete|explain|with)\s[\s\S]*\swhere\s"));
+    form.is_match(text)
+}
+
 pub(super) fn redis(text: &[u8], found: &mut Vec<Found>) {
     static FORMS: OnceLock<[Regex; 4]> = OnceLock::new();
     let forms = FORMS.get_or_init(|| {
@@ -65,10 +86,14 @@ fn collect(form: &Regex, text: &[u8], kind: Kind, found: &mut Vec<Found>) {
     {
         let class = value::classify(place.as_bytes(), place.len());
         if class != Class::Nothing {
+            let is_text = place.as_bytes().trim_ascii().len() < place.len();
             found.push(Found {
                 place: place.range(),
                 kind,
-                is_certain: class > Class::Weak && !is_hash(place.as_bytes()),
+                is_certain: class > Class::Weak
+                    && !is_text
+                    && value::template(place.as_bytes()).is_none()
+                    && !is_hash(place.as_bytes()),
             });
         }
     }

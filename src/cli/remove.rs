@@ -3,21 +3,21 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, IsTerminal, Write};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
 use super::list::List;
-use super::load::load;
-use super::{FOUND, Failure, Remove, WRONG_USAGE, complain, count};
+use super::load::{Loaded, load};
+use super::{CAN_COME_BACK, FOUND, Failure, Remove, WRONG_USAGE, complain, count};
 use crate::edit::{self, Way};
 use crate::history::{self, History, Suspect};
 use crate::open;
 use crate::problem::{Note, Problem};
 use crate::program::Program;
 use crate::save::{self, Refusal};
+use crate::settings::Rewrites;
 
 pub(super) fn run_remove(remove: &Remove) -> Result<u8, Failure> {
     let selection = &remove.selection;
@@ -70,8 +70,11 @@ pub(super) fn run_remove(remove: &Remove) -> Result<u8, Failure> {
     if !selection.quiet {
         tell_what_is_possible(all - total);
     }
-    let comes_back = tell_what_remains(&removed.histories, &loaded.live, selection.quiet);
-    Ok(loaded.code(is_complete && removed.is_complete && !comes_back))
+    let comes_back = tell_what_remains(&removed.histories, &loaded, selection.quiet);
+    match loaded.code(is_complete && removed.is_complete) {
+        0 if comes_back => Ok(CAN_COME_BACK),
+        code => Ok(code),
+    }
 }
 
 /// The words for what is done with a command, in JSON and for people.
@@ -230,10 +233,10 @@ fn tell_what_is_possible(count_left: usize) {
 
 /// Says where the secrets can still be. Returns whether an open program can write
 /// them back.
-fn tell_what_remains(changed: &[&History], live: &BTreeSet<PathBuf>, is_quiet: bool) -> bool {
+fn tell_what_remains(changed: &[&History], loaded: &Loaded, is_quiet: bool) -> bool {
     let open = open::open_programs();
     let is_live = |history: &&&History| {
-        fs::canonicalize(&history.path).is_ok_and(|path| live.contains(&path))
+        fs::canonicalize(&history.path).is_ok_and(|path| loaded.live.contains(&path))
     };
     let mut programs: Vec<Program> = changed
         .iter()
@@ -245,9 +248,14 @@ fn tell_what_remains(changed: &[&History], live: &BTreeSet<PathBuf>, is_quiet: b
     let mut comes_back = false;
     for program in programs {
         let count = open.iter().filter(|open| **open == program).count();
-        if count > 0 && (program.writes_back() || !is_quiet) {
-            complain(&Note::Remembers { program, count });
-            comes_back |= program.writes_back();
+        let rewrites = loaded.rewrites(program);
+        if count > 0 && (rewrites != Rewrites::No || !is_quiet) {
+            complain(&Note::Remembers {
+                program,
+                count,
+                rewrites,
+            });
+            comes_back |= rewrites != Rewrites::No;
         }
     }
     if !is_quiet {

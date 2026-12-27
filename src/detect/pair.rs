@@ -37,7 +37,7 @@ pub(super) enum Place {
     /// of the line, because a password can have spaces in it.
     Word,
     /// As a word, but written about a change, where `password: handling` is no
-    /// secret.
+    /// secret, and nothing is certain.
     Message,
     /// A command line inside of a word, where a space ends a value.
     Command,
@@ -61,8 +61,10 @@ fn is_read_by_a_program(name: &[u8]) -> bool {
 fn judge(name: &[u8], value: &[u8], literal: usize, hint: Hint) -> Option<bool> {
     const SHORTEST: usize = 4;
     let class = value::classify(value, literal);
+    let class = value::template(value).map_or(class, |template| template.min(class));
+    let is_password = || is_read_by_a_program(name) || value::is_numbered_password(name, value);
     let is_certain = hint == Hint::Clear
-        && (class == Class::Strong || (class == Class::Plain && is_read_by_a_program(name)))
+        && (class == Class::Strong || (class == Class::Plain && is_password()))
         && !(name.to_ascii_lowercase().ends_with(b"secret") && value::is_resource(value));
     let is_possible = match hint {
         Hint::Clear => value.len() >= SHORTEST,
@@ -73,13 +75,18 @@ fn judge(name: &[u8], value: &[u8], literal: usize, hint: Hint) -> Option<bool> 
 
 /// A name and its value that are words of their own.
 pub(super) fn assignment(name: &[u8], value: &Word, found: &mut Vec<Found>) {
-    let all = 0..value.bytes.len();
-    let Some(hint) = name::hint(name).filter(|_| !all.is_empty()) else {
+    field(name, value, 0..value.bytes.len(), found);
+}
+
+/// A name and its value, which is a part of a word.
+pub(super) fn field(name: &[u8], word: &Word, value: Range<usize>, found: &mut Vec<Found>) {
+    let Some(hint) = name::hint(name).filter(|_| !value.is_empty()) else {
         return;
     };
-    if let Some(is_certain) = judge(name, &value.bytes, value.literal(&all), hint) {
+    let literal = word.literal(&value);
+    if let Some(is_certain) = judge(name, &word.bytes[value.clone()], literal, hint) {
         found.push(Found {
-            place: value.typed(&all),
+            place: word.typed(&value),
             kind: NAMED,
             is_certain,
         });
@@ -118,11 +125,15 @@ pub(super) fn find(
             return;
         }
         let own = range.start..next_pair(text, &range);
-        if let Some(is_certain) = judge(name, &text[own.clone()], literal(&own), hint) {
+        let first = first_value(text, own.clone());
+        // What looks like another pair can be the rest of a password.
+        let judged = judge(name, &text[first.clone()], literal(&first), hint)
+            .or_else(|| judge(name, &text[own.clone()], literal(&own), hint).map(|_| false));
+        if let Some(is_certain) = judged {
             found.push(Found {
                 place: whole,
                 kind,
-                is_certain,
+                is_certain: is_certain && place != Place::Message,
             });
         }
     };
@@ -148,7 +159,20 @@ pub(super) fn find(
         let is_part_of_a_name = name.start() > 0
             && text[name.start() - 1] == b':'
             && pair.get(2).is_some_and(|sign| sign.as_bytes() == b":");
-        let Some(hint) = name::hint(name.as_bytes()).filter(|_| !is_part_of_a_name) else {
+        // `test_token.py::test_password`
+        let is_path = text[..value.start()].ends_with(b"::") || value.as_bytes().starts_with(b":");
+        // `expect "password:"; send "..."`
+        let is_after_text = text[value.start()] == b'"'
+            && text[value.start() - 1] == b':'
+            && text[..value.start()].split(|byte| *byte == b'"').count() % 2 == 0;
+        // The user of an address, which is looked at as a whole.
+        let is_user = text[..name.start()].ends_with(b"://");
+        // `registry/token:v2`, the tag of an image.
+        let is_user = is_user
+            || (matches!(text[..name.start()], [.., before, b'/'] if before.is_ascii_alphanumeric())
+                && text[name.end()..].starts_with(b":"));
+        let is_other = is_part_of_a_name || is_path || is_after_text || is_user;
+        let Some(hint) = name::hint(name.as_bytes()).filter(|_| !is_other) else {
             continue;
         };
         if is_quoted {
@@ -172,10 +196,21 @@ pub(super) fn find(
 /// looks like is judged without that, although it can be a part of a password too.
 fn next_pair(text: &[u8], value: &Range<usize>) -> usize {
     static FORM: OnceLock<Regex> = OnceLock::new();
-    let form = FORM.get_or_init(|| pattern(r"[,;&][A-Za-z_][\w.-]*="));
+    let form = FORM.get_or_init(|| pattern(r"[,;&?!]\s*[A-Za-z_][\w.-]*="));
     form.find(&text[value.clone()])
         .filter(|next| next.start() > 0)
         .map_or(value.end, |next| value.start + next.start())
+}
+
+/// `secret` in `Token=secret;`, which is a pair itself.
+fn first_value(text: &[u8], value: Range<usize>) -> Range<usize> {
+    static FORM: OnceLock<Regex> = OnceLock::new();
+    let form = FORM.get_or_init(|| pattern(r"^(?:[A-Za-z_][\w.-]*=)?([^=].*?)[,;]*$"));
+    form.captures(&text[value.clone()])
+        .and_then(|parts| parts.get(1))
+        .map_or(value.clone(), |part| {
+            value.start + part.start()..value.start + part.end()
+        })
 }
 
 /// `<password>value</password>`.
@@ -310,13 +345,11 @@ fn addresses(
                 .count();
             let is_port = port > 0 && matches!(bytes.get(port), Some(b'/' | b' ' | b'?'));
             if !is_port && value::classify(bytes, bytes.len()) != Class::Nothing {
-                add(
-                    b"",
-                    password.range(),
-                    password.range(),
-                    ADDRESS,
-                    Hint::Clear,
-                );
+                // An at sign after a slash can also be in the path.
+                let slash = bytes.iter().position(|byte| *byte == b'/');
+                let host = slash.and_then(|at| bytes[..at].iter().rposition(|byte| *byte == b'@'));
+                let own = password.start()..password.start() + host.unwrap_or(bytes.len());
+                add(b"", own, password.range(), ADDRESS, Hint::Clear);
             }
         }
     }

@@ -1,6 +1,6 @@
 //! Reads a history and finds the commands with a secret in it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
 use std::ops::Range;
@@ -123,8 +123,11 @@ pub fn among(now: &History, before: &[Suspect], texts: &BTreeSet<&[u8]>) -> Vec<
         .collect()
 }
 
-/// Secrets that are certain and unusual enough to be looked for elsewhere.
+/// Secrets that are certain.
 struct Known {
+    /// Those that a place for a secret makes certain also elsewhere.
+    all: HashSet<Vec<u8>>,
+    /// Those that are unusual enough to be looked for in every place.
     kinds: Vec<Kind>,
     values: Option<AhoCorasick>,
 }
@@ -133,9 +136,11 @@ impl Known {
     fn new<'a>(suspects: impl Iterator<Item = &'a Suspect>) -> Self {
         let mut known: Vec<(Vec<u8>, Kind)> = suspects
             .flat_map(|suspect| suspect.values().zip(&suspect.secrets))
-            .filter(|(value, secret)| secret.is_certain && detect::is_telling(value))
+            .filter(|(value, secret)| secret.is_certain && detect::is_covered_everywhere(value))
             .map(|(value, secret)| (value.to_vec(), secret.kind))
             .collect();
+        let all = known.iter().map(|(value, _)| value.clone()).collect();
+        known.retain(|(value, _)| detect::is_telling(value));
         known.sort_by(|one, other| one.0.cmp(&other.0));
         known.dedup_by(|one, other| one.0 == other.0);
         let values = AhoCorasick::builder()
@@ -144,13 +149,31 @@ impl Known {
             .ok()
             .filter(|_| !known.is_empty());
         Self {
+            all,
             kinds: known.into_iter().map(|(_, kind)| kind).collect(),
             values,
         }
     }
 
+    fn copies<'a>(
+        &'a self,
+        values: &'a AhoCorasick,
+        text: &'a [u8],
+    ) -> impl Iterator<Item = Found> + 'a {
+        values
+            .find_iter(text)
+            .filter(|copy| detect::stands_alone(text, &copy.range()))
+            .map(|copy| Found {
+                place: copy.range(),
+                kind: self.kinds[copy.pattern().as_usize()],
+                is_certain: true,
+            })
+    }
+
     fn add_copies(&self, history: &History, suspects: &mut Vec<Suspect>) {
-        let Some(values) = &self.values else { return };
+        if self.all.is_empty() {
+            return;
+        }
         let mut before = std::mem::take(suspects).into_iter().peekable();
         for (number, entry) in history.entries.iter().enumerate() {
             let mut suspect = before
@@ -161,15 +184,19 @@ impl Known {
                     secrets: Vec::new(),
                 });
             let text = &suspect.text.bytes;
-            let copies = values
-                .find_iter(text)
-                .filter(|copy| detect::stands_alone(text, &copy.range()))
-                .map(|copy| Found {
-                    place: copy.range(),
-                    kind: self.kinds[copy.pattern().as_usize()],
-                    is_certain: true,
-                });
-            suspect.secrets.extend(copies);
+            for secret in &mut suspect.secrets {
+                secret.is_certain |= self.all.contains(&text[secret.place.clone()]);
+            }
+            if let Some(values) = &self.values {
+                suspect.secrets.extend(self.copies(values, text));
+                for word in detect::quoted_words(text, entry.language) {
+                    let copies = self.copies(values, &word.bytes);
+                    suspect.secrets.extend(copies.map(|copy| Found {
+                        place: detect::with_quotes(text, word.typed(&copy.place)),
+                        ..copy
+                    }));
+                }
+            }
             suspect.secrets = detect::merge(suspect.secrets);
             if !suspect.secrets.is_empty() {
                 suspects.push(suspect);

@@ -4,7 +4,7 @@ use std::fs;
 use std::process::Command;
 
 use crate::common::{Home, secret};
-use crate::terminal::{Terminal, once, shell_marker};
+use crate::terminal::{Terminal, directory_of, once, shell_marker};
 use crate::{has, output};
 
 /// Commands that are hard to write down, with a secret between them.
@@ -179,63 +179,41 @@ fn commands(shell: &str, listed: &str) -> Vec<String> {
     listed.split('\u{1f}').skip(1).map(command).collect()
 }
 
-/// A shell that is open while its secret is removed, and closes afterwards.
+/// The line that `remove` prints for an open shell works in it, also when
+/// something is not saved yet and when every prompt writes the whole history.
 #[test]
 fn an_open_shell_can_be_made_to_forget() {
-    for shell in &SHELLS {
+    for shell in SHELLS.iter().chain(&WRITING) {
         if !has(shell.name) {
             continue;
         }
-        let (save, reload) = match shell.name {
-            "bash" => (
-                histsecret::problem::SAVE_BASH,
-                histsecret::problem::RELOAD_BASH,
-            ),
-            "zsh" => (
-                histsecret::problem::SAVE_ZSH,
-                histsecret::problem::RELOAD_ZSH,
-            ),
-            _ => ("true", histsecret::problem::RELOAD_FISH),
+        let (line, is_saving) = match shell.name {
+            "bash" => (histsecret::problem::REMOVE_BASH, true),
+            "zsh" => (histsecret::problem::REMOVE_ZSH, true),
+            _ => (histsecret::problem::RELOAD_FISH, false),
         };
         let home = shell.home();
         if shell.name == "bash" {
-            // Without a file bash 3.2 saves nothing before it closes.
+            // The line is only printed for a history that is there, and without
+            // one bash 3.2 saves nothing before it closes.
             home.write(shell.history, "echo old\n");
         }
         let secret = secret(6);
         let mut terminal = Terminal::open(&home, shell.open, shell_marker);
+        let directory = directory_of(env!("CARGO_BIN_EXE_histsecret"));
+        terminal.enter(&if shell.name == "fish" {
+            format!("set PATH {directory} $PATH")
+        } else {
+            format!("PATH={directory}:$PATH")
+        });
         terminal.enter("echo before");
         terminal.enter(&format!("export DB_PASSWORD={secret}"));
-        terminal.enter(save);
-        terminal.enter(&format!("echo --password={secret}"));
-        terminal.enter(save);
-        // bash and zsh can write what they remember back, also without being
-        // asked to, and fish and PowerShell only add to the file.
-        let writes_back = ["bash", "zsh"].contains(&shell.name);
-        let quiet = home.run(&["remove", "--yes", "--quiet"]);
-        assert_eq!(quiet.code, Some(i32::from(writes_back)), "{}", quiet.stderr);
-        assert_eq!(
-            quiet.stderr.contains(" is open"),
-            writes_back,
-            "{}",
-            quiet.stderr
-        );
-        terminal.enter(&format!("export DB_PASSWORD={secret}"));
-        terminal.enter(save);
-        let run = home.run(&["remove", "--yes"]);
-        assert!(
-            run.stderr.contains("removed 1 command in 1 history"),
-            "{}",
-            run.stderr
-        );
-        assert!(
-            run.stderr.contains(&format!("{} is open", shell.name)),
-            "{}",
-            run.stderr
-        );
-        assert_eq!(run.code, Some(i32::from(writes_back)), "{}", run.stderr);
-        assert!(run.stderr.contains(reload), "{}", run.stderr);
-        terminal.enter(reload);
+        if !is_saving {
+            let run = home.run(&["remove", "--yes"]);
+            assert_eq!(run.code, Some(0), "{}", run.stderr);
+            assert!(run.stderr.contains(line), "{}", run.stderr);
+        }
+        terminal.enter(line);
         terminal.enter("echo after");
         terminal.close("exit");
         let left = home.text(shell.history);
@@ -245,10 +223,77 @@ fn an_open_shell_can_be_made_to_forget() {
             shell.name,
             shell.content
         );
-        assert!(
-            left.contains("echo before") && left.contains("echo after"),
-            "{left}"
+        for line in ["echo before", "echo after"] {
+            assert!(
+                left.contains(line),
+                "{} {}: {left}",
+                shell.name,
+                shell.content
+            );
+        }
+    }
+}
+
+/// Shells that write everything that they remember, and one of which nobody can
+/// say it.
+const WRITING: [Shell; 4] = [
+    Shell {
+        content: "PROMPT_COMMAND='history -w'\n",
+        ..SHELLS[0]
+    },
+    Shell {
+        content: "trap 'history -w' EXIT\n",
+        ..SHELLS[0]
+    },
+    Shell {
+        content: "HISTFILE=~/.zsh_history HISTSIZE=1000 SAVEHIST=1000\nunsetopt appendhistory\n",
+        ..SHELLS[2]
+    },
+    Shell {
+        content: "eval \"$SETTINGS_OF_SOMEBODY\"\nPROMPT_COMMAND='history -w'\n",
+        ..SHELLS[0]
+    },
+];
+
+/// `remove` exits with 4 when the open shell brings the secret back, and not when
+/// it does not.
+#[test]
+fn the_exit_code_tells_whether_an_open_shell_writes_it_back() {
+    for (shell, comes_back) in SHELLS
+        .iter()
+        .map(|shell| (shell, false))
+        .chain(WRITING.iter().map(|shell| (shell, true)))
+    {
+        if !has(shell.name) {
+            continue;
+        }
+        let save = match shell.name {
+            "bash" => histsecret::problem::SAVE_BASH,
+            "zsh" => histsecret::problem::SAVE_ZSH,
+            _ => "true",
+        };
+        let home = shell.home();
+        if shell.name == "bash" {
+            // Without a file bash 3.2 saves nothing before it closes.
+            home.write(shell.history, "echo old\n");
+        }
+        let secret = secret(6);
+        let mut terminal = Terminal::open(&home, shell.open, shell_marker);
+        terminal.enter(&format!("export DB_PASSWORD={secret}"));
+        terminal.enter(save);
+        let run = home.run(&["remove", "--yes", "--quiet"]);
+        let code = if comes_back { 4 } else { 0 };
+        let what = format!("{} {}: {}", shell.name, shell.content, run.stderr);
+        assert_eq!(run.code, Some(code), "{what}");
+        assert_eq!(
+            run.stderr.contains("removed commands"),
+            comes_back,
+            "{what}"
         );
+        terminal.enter("true");
+        terminal.close("exit");
+        let left = home.text(shell.history);
+        assert_eq!(left.contains(&secret), comes_back, "{what} {left}");
     }
 }
 

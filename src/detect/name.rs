@@ -61,7 +61,35 @@ const KEY_KINDS: [&str; 13] = [
 ];
 
 /// Last words of names that are about a secret and do not hold one.
-const ABOUT: [&str; 65] = [
+const ABOUT: [&str; 93] = [
+    "age",
+    "audience",
+    "backend",
+    "bucket",
+    "budget",
+    "column",
+    "days",
+    "driver",
+    "email",
+    "engine",
+    "form",
+    "group",
+    "hasher",
+    "hashers",
+    "issuer",
+    "link",
+    "namespace",
+    "page",
+    "param",
+    "parameter",
+    "realm",
+    "region",
+    "retries",
+    "role",
+    "rotation",
+    "scope",
+    "table",
+    "username",
     "encryption",
     "env",
     "error",
@@ -130,7 +158,7 @@ const ABOUT: [&str; 65] = [
 ];
 
 /// Words that say that the value is the name of something that exists.
-const ABOUT_ANOTHER: [&str; 5] = ["existing", "manage", "managed", "pull", "ref"];
+const ABOUT_ANOTHER: [&str; 6] = ["existing", "hashed", "manage", "managed", "pull", "ref"];
 
 /// Whether the name is that of a password, and not of a token or a key.
 pub(super) fn is_password(name: &[u8]) -> bool {
