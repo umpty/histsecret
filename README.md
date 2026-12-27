@@ -4,8 +4,6 @@
 
 Finds passwords, tokens and keys in the history of shells and other programs, removes them safely and keeps new ones out.
 
-Not released yet.
-
 ## Install and update
 
 Linux and macOS:
