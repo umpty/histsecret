@@ -3,6 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 target="$(uname -m | sed 's/arm64/aarch64/')-unknown-linux-musl"
+rustup target add "$target" > /dev/null
 messages=$(cargo test --locked --test real --no-run --target "$target" --message-format json)
 tests=$(jq -r 'select(.target.name == "real" and .executable != null) | .executable' <<< "$messages")
 directory=$PWD/target/$target
