@@ -94,26 +94,9 @@ Copies next to a history count too, such as `.bash_history.old`. Any other file 
 
 What is found is certain or possible. Certain are tokens with a form of their own, such as those of GitHub, and values that look like a password in a place for one, such as `mysql -p`. Only those change the exit code and are removed without `--possible`. When it could be something else it is only possible, such as `token=vault2`, a pattern for `grep`, a format for `printf` or a message for `git commit`. A password that nothing announces, as in `./deploy.sh hunter2`, is not found, unless it has at least eight characters and is certain in another command.
 
-Commands reported, in public collections that have next to no secrets:
-
-| Collection | Commands | histsecret, certain | histsecret, possible | shellclear 0.3.4 | gitleaks 8.30.1 |
-|---|---|---|---|---|---|
-| [nl2bash](https://github.com/TellinaTool/nl2bash) | 12,607 | 1 | 10 | 13 | 1 |
-| [tldr pages](https://github.com/tldr-pages/tldr) for Linux and macOS | 32,374 | 1 | 184 | 89 | 1 |
-| [Students of a security course](https://zenodo.org/records/8136017) | 21,094 | 16 | 199 | 9 | 8 |
-| Examples in the [help of aws](https://github.com/aws/aws-cli) | 7,355 | 4 | 20 | 17 | 2 |
-| Examples in the [help of az](https://github.com/Azure/azure-cli) | 6,648 | 2 | 82 | 30 | 0 |
-| [Documents of Docker](https://github.com/docker/docs) | 2,258 | 20 | 5 | 28 | 2 |
-| [Google Cloud solutions](https://github.com/GoogleCloudPlatform/professional-services) | 3,471 | 1 | 7 | 6 | 2 |
-| [Documents of Helm](https://github.com/helm/helm-www) | 291 | 0 | 2 | 1 | 0 |
-| [Documents of Kubernetes](https://github.com/kubernetes/website) | 4,279 | 18 | 16 | 28 | 12 |
-| [Documents of Terraform](https://github.com/hashicorp/web-unified-docs) | 928 | 0 | 3 | 10 | 1 |
-
-Every certain one was read. In the documents they are made up passwords, keys and tokens that look real, most of them after `docker swarm join --token` and `kubeadm join --token`. In the course they are real. Most of the possible ones there are keys that were pasted as a command. `tests/ordinary.txt` has 800 more commands of which none is certain. In the [test commands of histclean](https://github.com/mk24x7/histclean), another tool of this kind, 41 have a secret. With random letters where they say EXAMPLE, histsecret is certain of 36 of them and finds 2 possible, and shellclear finds 33. `make accuracy` repeats the first table.
-
 ### Speed
 
-On an Apple M4 Max, in a Linux container with 2 processors: `find` reads a history of 100,000 commands in 0.4 s and with 23 MB of memory, and `check`, which the guard runs for every command, takes 1 ms.
+A history of 100,000 commands is read in under a second, and `check`, which the guard runs for every command, takes about a millisecond.
 
 ## Development
 
